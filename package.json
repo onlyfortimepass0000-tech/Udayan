@@ -1,0 +1,19 @@
+{
+  "name": "udayan-rewards",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Udayan Art & Music Avenue — class loyalty coins, attendance and show-night crowd capture.",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node dev/server.mjs",
+    "test:db": "bash db/test-local.sh",
+    "test:e2e": "node dev/e2e.cjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/dm-sans": "^5.1.0",
+    "@fontsource-variable/fraunces": "^5.1.0",
+    "esbuild": "^0.25.0",
+    "pg": "^8.13.0",
+    "qrcode-generator": "^1.4.4"
+  }
+}

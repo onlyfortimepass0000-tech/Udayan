@@ -1,0 +1,429 @@
+import qrcode from 'qrcode-generator';
+import { rpc, owner, config } from './api.js';
+import { h, mount, icon, coin, toast, sheet, confirmSheet, confetti, haptic, fmtTime, fmtDays, fmtRange, fmtDate, num, ago, initials, prettyPhone, emptyState, copyText, DAY, $ } from './ui.js';
+
+const TABS = [
+  { id: 'today', label: 'Attendance', ic: 'calendar' },
+  { id: 'tasks', label: 'Tasks', ic: 'bolt' },
+  { id: 'students', label: 'Students', ic: 'users' },
+  { id: 'crowd', label: 'Show nights', ic: 'mic' },
+  { id: 'rewards', label: 'Vouchers', ic: 'gift' },
+  { id: 'settings', label: 'Settings', ic: 'settings' },
+];
+const KIND = { art: 'brush', music: 'music', dance: 'dance' };
+const PRO = {
+  radar: { ic: 'flame', title: 'Renewal Radar', text: 'See who is approaching month 12, how engaged they are, and nudge them on WhatsApp with their coin balance — in one tap.' },
+  broadcast: { ic: 'megaphone', title: 'WhatsApp broadcast & CSV export', text: 'Message your whole crowd about the next show or workshop, and download every contact as a spreadsheet.' },
+  editor: { ic: 'coin', title: 'Rewards & coin-rules editor', text: 'Change what coins are worth, add or retire rewards, run double-coin weeks and festival campaigns.' },
+  shop: { ic: 'candle', title: 'Candle & gift shop', text: 'A beautiful shop page for your candles and creative items, with a bulk-order enquiry form for 100–150 piece corporate and festive orders.' },
+  report: { ic: 'trophy', title: 'Artist report card', text: 'After every show, auto-send each musician a card with the contacts they brought and how many became students.' },
+};
+
+const O = { tab: 'today', day: null, att: null, tasks: null, students: null, crowd: null, leads: null, leadQ: '', leadOffset: 0, vouchers: null, settings: null, filter: 'all', q: '', defaultPin: false };
+let root, alive = true, timer;
+
+export async function renderOwner(el, route) {
+  root = el; alive = true;
+  const t = route.parts[1];
+  O.tab = TABS.some((x) => x.id === t) ? t : 'today';
+  const onUnauth = () => { owner.clear(); if (alive) loginView(); };
+  window.addEventListener('ud:unauthorized', onUnauth);
+  if (!owner.token) loginView(); else { draw(); load(O.tab); }
+  timer = setInterval(() => { if (!document.hidden && O.tab === 'today' && !document.querySelector('.sheet-back') && O.att && !O.day) load('today', true); }, 30000);
+  return () => { alive = false; clearInterval(timer); window.removeEventListener('ud:unauthorized', onUnauth); };
+}
+
+const T = () => owner.token;
+const nav = (t) => { O.tab = t; history.replaceState(null, '', `#/owner/${t}`); draw(); load(t); window.scrollTo(0, 0); };
+
+// ═════════════════════════ login ═════════════════════════
+function loginView() {
+  let pin = '';
+  const dots = h('div', { class: 'pin-dots', 'aria-hidden': 'true' });
+  const msg = h('p', { class: 'form-err center', role: 'alert' });
+  const paint = () => dots.replaceChildren(...Array.from({ length: Math.max(4, pin.length) }, (_, i) => h('i', { class: i < pin.length ? 'on' : '' })));
+  const submit = async () => {
+    if (pin.length < 4) return;
+    msg.textContent = '';
+    try {
+      const r = await rpc('udayan_owner_login', { p_pin: pin });
+      if (!r.ok) { msg.textContent = r.message + (r.left != null ? ` (${r.left} tries left)` : ''); pin = ''; paint(); dots.classList.add('shake'); setTimeout(() => dots.classList.remove('shake'), 450); return; }
+      stop(); owner.set(r.token); O.defaultPin = r.default_pin; Object.assign(O, { att: null, tasks: null, students: null, crowd: null, vouchers: null, settings: null });
+      draw(); load(O.tab);
+    } catch (e) { msg.textContent = e.message; }
+  };
+  const key = (d) => { if (pin.length < 8) { pin += d; paint(); haptic(6); } };
+  const pad = h('div', { class: 'keypad' }, ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'go'].map((k) =>
+    k === 'del' ? h('button', { 'aria-label': 'Delete', onClick: () => { pin = pin.slice(0, -1); paint(); } }, icon('back', 22))
+      : k === 'go' ? h('button', { class: 'go', 'aria-label': 'Unlock', onClick: submit }, icon('check', 24))
+        : h('button', { onClick: () => key(k) }, k)));
+  const onKey = (e) => { if (/^\d$/.test(e.key)) key(e.key); else if (e.key === 'Backspace') { pin = pin.slice(0, -1); paint(); } else if (e.key === 'Enter') submit(); };
+  document.addEventListener('keydown', onKey);
+  function stop() { document.removeEventListener('keydown', onKey); }
+  window.addEventListener('hashchange', stop, { once: true });
+  paint();
+  mount(root, h('div', { class: 'owner-login' },
+    h('div', { class: 'aurora dim' }),
+    h('img', { class: 'ol-logo', src: '/assets/logo-light.png', alt: 'Udayan' }),
+    h('p', { class: 'eyebrow light' }, 'Studio owner'), h('h1', { class: 'display sm' }, 'Enter your ', h('em', {}, 'PIN')),
+    dots, msg, pad,
+    h('a', { class: 'owner-link light', href: '#/' }, icon('back', 14), 'Student app')));
+}
+
+// ═════════════════════════ shell ═════════════════════════
+async function load(t, quiet = false) {
+  try {
+    if (t === 'today') O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: O.day });
+    if (t === 'tasks') { [O.tasks, O.settings] = await Promise.all([rpc('udayan_o_tasks', { p_token: T() }), O.settings || rpc('udayan_o_settings', { p_token: T() })]); }
+    if (t === 'students') O.students = await rpc('udayan_o_students', { p_token: T() });
+    if (t === 'crowd') { [O.crowd, O.leads] = await Promise.all([rpc('udayan_o_crowd', { p_token: T() }), rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0 })]); O.leadOffset = 0; }
+    if (t === 'rewards') O.vouchers = await rpc('udayan_o_vouchers', { p_token: T() });
+    if (t === 'settings') O.settings = await rpc('udayan_o_settings', { p_token: T() });
+    if (O.tab === t || t === 'today') { if (O.tab === t) draw(quiet); }
+    if (t !== 'today' && !O.att) { O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: null }); draw(true); }
+  } catch (e) { if (e.code !== 'UNAUTHORIZED') toast(e.message, 'warn'); }
+}
+
+function badge(n) { return n > 0 ? h('b', { class: 'nbadge' }, n) : null; }
+
+function draw(quiet = false) {
+  if (!alive || !owner.token) return;
+  const pendingTasks = O.att?.pending_claims || 0, pendingV = O.att?.pending_vouchers || 0;
+  const badges = { tasks: pendingTasks, rewards: pendingV };
+  const view = { today: todayView, tasks: tasksView, students: studentsView, crowd: crowdView, rewards: vouchersView, settings: settingsView }[O.tab]();
+  const scroll = quiet ? window.scrollY : 0;
+  mount(root, h('div', { class: 'owner' },
+    h('aside', { class: 'o-side' },
+      h('img', { class: 'o-logo', src: '/assets/logo-light.png', alt: 'Udayan' }),
+      h('nav', { 'aria-label': 'Owner sections' }, TABS.map((t) => h('button', { class: `o-nav ${t.id === O.tab ? 'on' : ''}`, 'aria-current': t.id === O.tab ? 'page' : null, onClick: () => nav(t.id) }, icon(t.ic, 20), h('span', {}, t.label), badge(badges[t.id])))),
+      h('div', { class: 'grow' }),
+      h('a', { class: 'o-nav', href: '#/' }, icon('home', 20), h('span', {}, 'Student app')),
+      h('button', { class: 'o-nav', onClick: () => { owner.clear(); location.hash = '#/owner'; loginView(); } }, icon('logout', 20), h('span', {}, 'Lock'))),
+    h('div', { class: 'o-main' },
+      h('header', { class: 'o-top' }, h('img', { class: 'o-logo-m', src: '/assets/wordmark.png', alt: 'Udayan' }), h('h1', { class: 'display sm' }, TABS.find((t) => t.id === O.tab).label),
+        h('button', { class: 'icon-btn mob-only', 'aria-label': 'Lock', onClick: () => { owner.clear(); loginView(); } }, icon('logout', 20))),
+      O.defaultPin ? h('button', { class: 'banner warn', onClick: () => nav('settings') }, icon('lock', 18), h('span', {}, h('b', {}, 'You’re still on the default PIN (1234).'), ' Tap to set your own.'), icon('chev', 16)) : null,
+      h('div', { class: 'o-content', key: O.tab }, view)),
+    h('nav', { class: 'o-tabbar', 'aria-label': 'Owner sections' }, TABS.map((t) => h('button', { class: `ot ${t.id === O.tab ? 'on' : ''}`, onClick: () => nav(t.id) }, icon(t.ic, 21), h('span', {}, t.label.split(' ')[0]), badge(badges[t.id]))))));
+  if (quiet) window.scrollTo(0, scroll);
+}
+
+const loading = () => h('div', { class: 'skel-wrap' }, [1, 2, 3].map(() => h('div', { class: 'skel tall' })));
+const secHead = (title, right) => h('div', { class: 'sec-head' }, h('h3', {}, title), right);
+
+// ═════════════════════════ attendance ═════════════════════════
+function todayView() {
+  const a = O.att;
+  if (!a) return loading();
+  const total = a.classes.reduce((s, c) => s + c.attendees.length, 0);
+  const shift = (n) => { const d = new Date(a.day + 'T00:00:00'); d.setDate(d.getDate() + n); const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; O.day = iso; O.att = null; draw(); load('today'); };
+  const links = [];
+  if (a.pending_claims) links.push(h('button', { class: 'banner', onClick: () => nav('tasks') }, icon('bolt', 18), h('span', {}, h('b', {}, `${a.pending_claims} task${a.pending_claims > 1 ? 's' : ''}`), ' waiting for your approval'), icon('chev', 16)));
+  if (a.pending_vouchers) links.push(h('button', { class: 'banner', onClick: () => nav('rewards') }, icon('gift', 18), h('span', {}, h('b', {}, `${a.pending_vouchers} voucher${a.pending_vouchers > 1 ? 's' : ''}`), ' to hand over'), icon('chev', 16)));
+  return h('div', { class: 'stack lg' },
+    h('div', { class: 'daynav' },
+      h('button', { class: 'icon-btn', 'aria-label': 'Previous day', onClick: () => shift(-1) }, icon('back', 20)),
+      h('div', { class: 'daynav-t' }, h('b', {}, a.is_today ? 'Today' : fmtDate(a.day, { weekday: 'long' })), h('small', { class: 'muted' }, fmtDate(a.day, { day: 'numeric', month: 'long', year: 'numeric' }))),
+      a.is_today ? h('span', { class: 'icon-btn ghosted' }) : h('button', { class: 'linkbtn', onClick: () => { O.day = null; O.att = null; draw(); load('today'); } }, 'Today'),
+      h('button', { class: 'icon-btn', 'aria-label': 'Next day', onClick: () => shift(1) }, icon('chev', 20))),
+    links.length ? h('div', { class: 'stack sm' }, links) : null,
+    h('div', { class: 'kpis three' }, kpi('Checked in', total, 'check'), kpi('Classes', a.classes.length, 'calendar'), kpi('Live now', a.classes.filter((c) => c.status?.state === 'live').length, 'bolt')),
+    a.classes.length ? h('div', { class: 'grid2' }, a.classes.map((c) => classCard(c, a))) : emptyState({ ic: 'calendar', title: 'No classes this day', text: 'Add or edit your timetable under Settings.' }));
+}
+
+function kpi(label, value, ic, sub) { return h('div', { class: 'kpi' }, h('div', { class: 'kpi-ic' }, icon(ic, 18)), h('b', {}, typeof value === 'number' ? num(value) : value), h('span', {}, label), sub && h('small', {}, sub)); }
+
+function classCard(c, a) {
+  const live = c.status?.state === 'live';
+  const st = c.status?.state;
+  const pct = c.enrolled ? Math.min(100, Math.round((c.attendees.length / c.enrolled) * 100)) : 0;
+  const act = async (action) => { try { await rpc('udayan_o_session', { p_token: T(), p_class_id: c.id, p_action: action }); await load('today', true); toast(action === 'open' ? 'Attendance is open' : action === 'close' ? 'Attendance closed for today' : 'Back to the timetable'); } catch (e) { toast(e.message, 'warn'); } };
+  return h('article', { class: `card class-card k-${c.kind}` },
+    h('div', { class: 'cc-top' }, h('div', { class: 'ticket-ic' }, icon(KIND[c.kind] || 'brush', 20)), h('div', { class: 'grow' }, h('h4', {}, c.name), h('p', { class: 'muted' }, fmtRange(c.starts, c.ends))),
+      a.is_today ? h('span', { class: `status ${live ? 'live' : st === 'upcoming' ? 'wait' : 'ended'}` }, live ? (c.status.override ? 'Open (manual)' : 'Live now') : st === 'upcoming' ? 'Upcoming' : st === 'none' ? 'Not scheduled' : 'Ended') : null),
+    h('div', { class: 'cc-meter' }, h('div', { class: 'bar' }, h('i', { style: { width: Math.max(c.attendees.length ? 4 : 0, pct) + '%' } })), h('span', {}, h('b', {}, c.attendees.length), ` of ${c.enrolled} enrolled`)),
+    c.attendees.length ? h('ul', { class: 'attendees' }, c.attendees.map((s) => h('li', {}, h('i', { class: 'av', style: { '--h': hue(s.name) } }, initials(s.name)), h('span', {}, s.name), h('small', {}, fmtTime(s.time))))) : h('p', { class: 'muted small' }, a.is_today && st === 'upcoming' ? 'Nobody yet — the button opens 10 minutes before class.' : 'No attendance marked.'),
+    a.is_today && h('div', { class: 'cc-actions' }, live ? h('button', { class: 'btn ghost sm', onClick: () => act('close') }, 'Close attendance') : h('button', { class: 'btn ink sm', onClick: () => act('open') }, icon('bolt', 16), 'Open attendance now'),
+      (c.status?.override || st === 'ended') && h('button', { class: 'linkbtn', onClick: () => act('auto') }, 'Back to schedule')));
+}
+const hue = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
+
+// ═════════════════════════ tasks ═════════════════════════
+function tasksView() {
+  const t = O.tasks;
+  if (!t) return loading();
+  return h('div', { class: 'stack lg' },
+    h('div', { class: 'row between' }, h('p', { class: 'muted grow' }, 'These are the tasks students see on their Earn tab.'), h('button', { class: 'btn primary', onClick: addTaskSheet }, icon('plus', 18), 'Add task')),
+    t.claims.length ? h('section', {}, secHead('Waiting for approval', h('span', { class: 'status wait' }, t.claims.length)),
+      h('div', { class: 'stack sm' }, t.claims.map((c) => h('div', { class: 'card pad claim' }, h('i', { class: 'av', style: { '--h': hue(c.student) } }, initials(c.student)),
+        h('div', { class: 'grow' }, h('b', {}, c.student), h('small', { class: 'muted' }, `${c.task} · ${ago(c.at)} · ${prettyPhone(c.phone)}`)),
+        h('span', { class: 'task-c' }, '+' + c.coins, coin(18)),
+        h('button', { class: 'icon-btn deny', 'aria-label': 'Reject', onClick: () => decide(c.id, false) }, icon('x', 18)),
+        h('button', { class: 'icon-btn ok', 'aria-label': 'Approve', onClick: () => decide(c.id, true) }, icon('check', 18)))))) : null,
+    h('section', {}, secHead('Live tasks', h('span', { class: 'muted' }, `${t.tasks.length} active`)),
+      t.tasks.length ? h('div', { class: 'stack sm' }, t.tasks.map((k) => h('div', { class: 'card pad task-row' }, h('div', { class: 'task-ic' }, icon({ instagram: 'instagram', star: 'star', camera: 'camera', friends: 'friends' }[k.icon] || 'sparkle', 20)),
+        h('div', { class: 'grow' }, h('h4', {}, k.title), h('p', { class: 'muted' }, `${k.verify === 'auto' ? 'Instant' : 'You approve'} · ${k.done} done${k.pending ? ` · ${k.pending} waiting` : ''}`)),
+        h('span', { class: 'task-c' }, '+' + k.coins, coin(18)),
+        h('button', { class: 'icon-btn deny', 'aria-label': `Delete ${k.title}`, onClick: () => delTask(k) }, icon('trash', 18))))) : emptyState({ ic: 'bolt', title: 'No tasks yet', text: 'Add your first one — e.g. “Follow us on Instagram”.' })));
+}
+
+async function decide(id, ok) {
+  try { await rpc('udayan_o_claim_decide', { p_token: T(), p_claim_id: id, p_approve: ok }); haptic(10); toast(ok ? 'Approved — coins sent' : 'Rejected', ok ? 'win' : ''); O.att = null; await load('tasks'); O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: null }); draw(true); } catch (e) { toast(e.message, 'warn'); }
+}
+async function delTask(k) {
+  if (!(await confirmSheet({ title: `Delete “${k.title}”?`, sub: 'Students will no longer see it. Coins already earned stay with them.', confirm: 'Delete task', danger: true }))) return;
+  try { await rpc('udayan_o_task_delete', { p_token: T(), p_task_id: k.id }); toast('Task deleted'); await load('tasks'); } catch (e) { toast(e.message, 'warn'); }
+}
+
+function addTaskSheet() {
+  const ig = O.settings?.instagram;
+  const TPL = [
+    { title: 'Follow us on Instagram', coins: 10, icon: 'instagram', url: ig ? `https://instagram.com/${ig}` : '', description: 'Follow the studio and see what everyone is making.' },
+    { title: 'Share a class moment on your story', coins: 5, icon: 'camera', url: ig ? `https://instagram.com/${ig}` : '', description: 'Tag the studio in a story from class.' },
+    { title: 'Bring a friend to a trial class', coins: 25, icon: 'friends', url: '', description: 'We confirm at the studio when your friend joins.' },
+    { title: 'Come to our next show night', coins: 15, icon: 'star', url: '', description: 'Show your coin wallet at the door.' },
+  ];
+  const f = { title: h('input', { class: 'input', placeholder: 'e.g. Follow us on Instagram', maxlength: 80 }), desc: h('input', { class: 'input', placeholder: 'One short line (optional)', maxlength: 200 }), url: h('input', { class: 'input', placeholder: 'https://… (optional link)', type: 'url' }), coins: h('input', { class: 'input', type: 'number', min: 1, max: 500, value: 10 }) };
+  let verify = 'owner', ic = 'spark';
+  const verBtns = ['owner', 'auto'].map((v) => h('button', { type: 'button', class: `seg ${v === verify ? 'on' : ''}`, onClick: () => { verify = v; verBtns.forEach((b, i) => b.classList.toggle('on', ['owner', 'auto'][i] === v)); } }, v === 'owner' ? 'I approve it' : 'Instant coins'));
+  const icBtns = ['spark', 'instagram', 'star', 'camera', 'friends'].map((k) => h('button', { type: 'button', class: `ic-opt ${k === ic ? 'on' : ''}`, 'aria-label': k, onClick: () => { ic = k; icBtns.forEach((b) => b.classList.toggle('on', b.dataset.k === k)); }, dataset: { k } }, icon({ spark: 'sparkle' }[k] || k, 20)));
+  const err = h('p', { class: 'form-err' });
+  const save = h('button', { class: 'btn primary block lg' }, 'Add task');
+  const fill = (t) => { f.title.value = t.title; f.coins.value = t.coins; f.desc.value = t.description; f.url.value = t.url; ic = t.icon; icBtns.forEach((b) => b.classList.toggle('on', b.dataset.k === ic)); };
+  const close = sheet({ title: 'New task', sub: 'Pick a starter or write your own.', wide: true, body: h('div', { class: 'stack' },
+    h('div', { class: 'chips scroll' }, TPL.map((t) => h('button', { type: 'button', class: 'chip btn-chip', onClick: () => fill(t) }, icon(t.icon, 14), t.title))),
+    h('label', { class: 'field' }, h('span', {}, 'Task title'), f.title),
+    h('div', { class: 'two' }, h('label', { class: 'field' }, h('span', {}, 'Coins'), f.coins), h('div', { class: 'field' }, h('span', {}, 'Coins quick-pick'), h('div', { class: 'chips' }, [5, 10, 25, 50].map((n) => h('button', { type: 'button', class: 'chip btn-chip', onClick: () => { f.coins.value = n; } }, '+' + n))))),
+    h('label', { class: 'field' }, h('span', {}, 'Link students should open'), f.url),
+    h('label', { class: 'field' }, h('span', {}, 'Short description'), f.desc),
+    h('div', { class: 'field' }, h('span', {}, 'Icon'), h('div', { class: 'ic-row' }, icBtns)),
+    h('div', { class: 'field' }, h('span', {}, 'Coins are given…'), h('div', { class: 'segs' }, verBtns)),
+    err, save) });
+  save.onclick = async () => {
+    err.textContent = ''; save.disabled = true;
+    try {
+      const r = await rpc('udayan_o_task_add', { p_token: T(), p_title: f.title.value, p_description: f.desc.value, p_coins: Number(f.coins.value), p_url: f.url.value, p_verify: verify, p_icon: ic });
+      if (!r.ok) { err.textContent = r.message; save.disabled = false; return; }
+      close(); toast('Task added — students can see it now', 'win'); await load('tasks');
+    } catch (e) { err.textContent = e.message; save.disabled = false; }
+  };
+}
+
+// ═════════════════════════ students ═════════════════════════
+function studentsView() {
+  const d = O.students;
+  if (!d) return loading();
+  const k = d.kpi;
+  const maxW = Math.max(1, ...d.weekly.map((w) => w.count)), maxC = Math.max(1, ...d.by_class.map((c) => c.count));
+  const list = d.students.filter((s) => (O.filter === 'all' || s.status === O.filter) && (!O.q || (s.name + s.phone).toLowerCase().includes(O.q.toLowerCase())));
+  const filters = [['all', 'All', d.students.length], ['active', 'Active', d.students.filter((s) => s.status === 'active').length], ['slipping', 'Slipping', k.slipping], ['new', 'New', d.students.filter((s) => s.status === 'new').length]];
+  const search = h('input', { class: 'input search', type: 'search', placeholder: 'Search name or number', value: O.q, 'aria-label': 'Search students' });
+  search.oninput = () => { O.q = search.value; const pos = search.selectionStart; draw(true); const s = $('.input.search'); s?.focus(); s?.setSelectionRange(pos, pos); };
+  return h('div', { class: 'stack lg' },
+    d.students.length === 0 ? emptyState({ ic: 'users', title: 'No students yet', text: 'They appear here as they sign in. Want to see what a busy studio looks like? Load the sample data in Settings.', action: h('button', { class: 'btn ink', onClick: () => nav('settings') }, 'Open Settings') }) : null,
+    h('div', { class: 'kpis' }, kpi('Students', k.students, 'users'), kpi('Active · 14 days', k.active, 'flame'), kpi('Slipping away', k.slipping, 'clock', 'not seen in 2+ weeks'), kpi('Classes this week', k.classes_week, 'check'), kpi('Coins in circulation', num(k.coins_issued - k.coins_redeemed), 'gift')),
+    h('div', { class: 'grid2' },
+      h('section', { class: 'card pad' }, secHead('Attendance · last 8 weeks'), h('div', { class: 'bars' }, d.weekly.map((w, i) => h('div', { class: 'bcol' }, h('b', {}, w.count || ''), h('i', { class: i === d.weekly.length - 1 ? 'cur' : '', style: { height: Math.max(3, (w.count / maxW) * 100) + '%' } }), h('small', {}, w.week.split(' ')[0]))))),
+      h('section', { class: 'card pad' }, secHead('By class · last 30 days'), h('div', { class: 'hbars' }, d.by_class.map((c) => h('div', { class: 'hrow' }, h('span', {}, c.name), h('div', { class: 'bar' }, h('i', { class: `k-${c.kind}`, style: { width: Math.max(c.count ? 4 : 0, (c.count / maxC) * 100) + '%' } })), h('b', {}, c.count)))))),
+    proTeaser('radar'),
+    h('section', {}, secHead('Everyone', h('span', { class: 'muted' }, `${list.length} shown`)), search,
+      h('div', { class: 'chips filterrow' }, filters.map(([id, label, n]) => h('button', { class: `chip btn-chip ${O.filter === id ? 'on' : ''}`, onClick: () => { O.filter = id; draw(true); } }, label, h('b', {}, n)))),
+      list.length ? h('div', { class: 'card list' }, list.map(studentRow)) : h('p', { class: 'muted pad' }, 'No one matches.')));
+}
+
+function studentRow(s) {
+  const last = s.last_day ? ago(s.last_day + 'T12:00:00') : 'never';
+  return h('div', { class: 'srow' }, h('i', { class: 'av', style: { '--h': hue(s.name) } }, initials(s.name)),
+    h('div', { class: 'grow' }, h('b', {}, s.name, s.demo ? h('em', { class: 'demo-tag' }, 'sample') : null), h('small', { class: 'muted' }, `${s.classes || 'No classes picked'}`), h('small', { class: 'muted' }, `Last class ${last} · ${s.total} total`)),
+    h('div', { class: 'srow-r' }, h('span', { class: `status ${s.status === 'active' ? 'done' : s.status === 'slipping' ? 'ended' : 'wait'}` }, s.status), h('span', { class: 'cost' }, coin(14), num(s.balance))),
+    s.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${s.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${s.name}` }, icon('whatsapp', 18)));
+}
+
+// ═════════════════════════ crowd ═════════════════════════
+function crowdView() {
+  const c = O.crowd;
+  if (!c) return loading();
+  const t = c.totals;
+  const shows = c.shows;
+  return h('div', { class: 'stack lg' },
+    h('div', { class: 'row between' }, h('p', { class: 'muted grow' }, 'Every musician gets their own QR. Their crowd plays the game and leaves a name + number.'), h('button', { class: 'btn primary', onClick: newShowSheet }, icon('plus', 18), 'New show night')),
+    h('div', { class: 'kpis four' }, kpi('Contacts captured', t.contacts, 'users'), kpi('Show entries', t.entries, 'mic'), kpi('Already students', t.students_matched, 'check'), kpi('With consent', t.consented, 'lock')),
+    shows.length ? shows.map(showCard) : emptyState({ ic: 'mic', title: 'No show nights yet', text: 'Create one, add the musicians, print their QR codes — done.' }),
+    proTeaser('report'),
+    h('section', {}, secHead('All contacts', h('button', { class: 'linkbtn', onClick: () => proSheet('broadcast') }, icon('lock', 14), 'Export CSV')),
+      (() => { const q = h('input', { class: 'input search', type: 'search', placeholder: 'Search name or number', value: O.leadQ, 'aria-label': 'Search contacts' }); q.onchange = async () => { O.leadQ = q.value; O.leads = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0 }); O.leadOffset = 0; draw(true); }; return q; })(),
+      O.leads?.rows.length ? h('div', { class: 'card list' }, O.leads.rows.map(leadRow)) : h('p', { class: 'muted pad' }, 'No contacts yet.'),
+      O.leads && O.leads.rows.length < O.leads.total ? h('button', { class: 'btn ghost block', onClick: async () => { O.leadOffset += 40; const more = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: O.leadOffset }); O.leads.rows.push(...more.rows); draw(true); } }, `Show more (${O.leads.total - O.leads.rows.length} left)`) : null));
+}
+
+function showCard(s) {
+  const max = Math.max(1, ...s.artists.map((a) => a.count));
+  return h('section', { class: 'card pad show-card' },
+    h('div', { class: 'row between' }, h('div', {}, h('h3', {}, s.title, s.demo ? h('em', { class: 'demo-tag' }, 'sample') : null), h('p', { class: 'muted' }, `${s.date ? fmtDate(s.date, { weekday: 'short', day: 'numeric', month: 'short' }) : 'No date'} · ${s.kind === 'art' ? 'Art show' : 'Music night'} · ${s.total} entries`)),
+      h('div', { class: 'row gap' }, h('button', { class: 'icon-btn', 'aria-label': 'Add musician', onClick: () => addArtistSheet(s) }, icon('plus', 18)), h('button', { class: 'icon-btn deny', 'aria-label': 'Delete show night', onClick: () => delShow(s) }, icon('trash', 18)))),
+    h('div', { class: 'leader' }, s.artists.map((a, i) => h('div', { class: `lrow ${i === 0 && a.count ? 'first' : ''}` },
+      h('span', { class: 'rank' }, i === 0 && a.count ? icon('trophy', 16) : i + 1),
+      h('div', { class: 'grow' }, h('div', { class: 'row between' }, h('b', {}, a.name), h('span', { class: 'lcount' }, h('b', {}, a.count), ' contacts')),
+        h('div', { class: 'bar' }, h('i', { style: { width: Math.max(a.count ? 4 : 0, (a.count / max) * 100) + '%' } })),
+        h('small', { class: 'muted' }, `${a.new_count} new · ${a.students} already students${a.style ? ' · ' + a.style : ''}`)),
+      h('button', { class: 'icon-btn', 'aria-label': `QR code for ${a.name}`, onClick: () => qrSheet(a, s) }, icon('qr', 18))))));
+}
+
+function leadRow(l) {
+  return h('div', { class: 'srow' }, h('i', { class: 'av', style: { '--h': hue(l.name) } }, initials(l.name)),
+    h('div', { class: 'grow' }, h('b', {}, l.name, l.student ? h('em', { class: 'demo-tag ok' }, 'student') : null, l.demo ? h('em', { class: 'demo-tag' }, 'sample') : null), h('small', { class: 'muted' }, l.demo ? '+91 ••••• •••••' : prettyPhone(l.phone)), h('small', { class: 'muted' }, `${l.artist ? 'via ' + l.artist : 'walk-in link'}${l.result ? ' · ' + l.result : ''} · ${ago(l.at)}`)),
+    l.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${l.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${l.name}` }, icon('whatsapp', 18)));
+}
+
+const showUrl = (code) => `${location.origin}/#/show/${code}`;
+
+function qrSvg(url, cell = 6) { const q = qrcode(0, 'M'); q.addData(url); q.make(); return { q, svg: q.createSvgTag({ cellSize: cell, margin: 0, scalable: true }) }; }
+
+function qrSheet(a, s) {
+  const url = showUrl(a.code);
+  const { svg } = qrSvg(url);
+  const body = h('div', { class: 'stack center' },
+    h('div', { class: 'qr-poster' }, h('img', { src: '/assets/logo.png', alt: '', class: 'qr-logo' }), h('p', { class: 'eyebrow' }, s.title), h('h4', { class: 'display sm' }, a.name), h('div', { class: 'qr', html: svg }), h('p', { class: 'qr-cta' }, 'Scan · play · ', h('em', {}, 'find the artist within you')), h('small', { class: 'muted' }, 'Early access to the next show')),
+    h('code', { class: 'urlbox' }, url),
+    h('div', { class: 'row gap' }, h('button', { class: 'btn ghost grow', onClick: () => copyText(url, 'Link copied') }, icon('copy', 18), 'Copy link'), h('button', { class: 'btn primary grow', onClick: () => downloadPoster(a, s, url) }, icon('download', 18), 'Save poster')),
+    h('a', { class: 'btn ghost block', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Preview the page', icon('arrow', 16)));
+  sheet({ title: `${a.name}’s QR`, sub: 'Print it, put it on stage, or send the link to the musician.', body });
+}
+
+async function downloadPoster(a, s, url) {
+  try { await document.fonts.load('600 64px Fraunces'); } catch { /* ignore */ }
+  const W = 1080, H = 1440, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d');
+  const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#FBF6EC'); g.addColorStop(1, '#F1E7D3'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const bar = x.createLinearGradient(0, 0, W, 0); bar.addColorStop(0, '#FFB52E'); bar.addColorStop(.5, '#F7791E'); bar.addColorStop(1, '#E5382E'); x.fillStyle = bar; x.fillRect(0, 0, W, 22);
+  const img = await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = '/assets/logo.png'; });
+  if (img) { const w = 520, hh = (img.height / img.width) * w; x.drawImage(img, (W - w) / 2, 70, w, hh); }
+  x.textAlign = 'center'; x.fillStyle = '#8B7E6F'; x.font = '600 34px "DM Sans", sans-serif'; x.fillText(s.title.toUpperCase(), W / 2, 290);
+  x.fillStyle = '#17120E'; x.font = '600 96px Fraunces, Georgia, serif'; x.fillText(a.name, W / 2, 400, W - 120);
+  const q = qrcode(0, 'M'); q.addData(url); q.make();
+  const n = q.getModuleCount(), size = 640, cs = size / n, ox = (W - size) / 2, oy = 470;
+  x.fillStyle = '#fff'; x.beginPath(); x.roundRect(ox - 40, oy - 40, size + 80, size + 80, 40); x.fill();
+  x.fillStyle = '#17120E'; for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) x.fillRect(ox + c * cs, oy + r * cs, Math.ceil(cs), Math.ceil(cs));
+  x.fillStyle = '#17120E'; x.font = '600 64px Fraunces, Georgia, serif'; x.fillText('Find the artist within you', W / 2, 1250);
+  x.fillStyle = '#4B4136'; x.font = '500 38px "DM Sans", sans-serif'; x.fillText('Scan · play · unlock early access to the next show', W / 2, 1320);
+  x.fillStyle = '#8B7E6F'; x.font = '500 30px "DM Sans", sans-serif'; x.fillText('Udayan Art & Music Avenue · Solus, Hiranandani Estate, Thane', W / 2, 1392);
+  cv.toBlob((b) => { const a2 = document.createElement('a'); a2.href = URL.createObjectURL(b); a2.download = `udayan-${a.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-qr.png`; a2.click(); setTimeout(() => URL.revokeObjectURL(a2.href), 4000); toast('Poster downloaded'); });
+}
+
+function newShowSheet() {
+  const title = h('input', { class: 'input', placeholder: 'e.g. Saturday Sunset Sessions', maxlength: 80 });
+  const date = h('input', { class: 'input', type: 'date' });
+  const names = [h('input', { class: 'input', placeholder: 'Musician 1', maxlength: 60 }), h('input', { class: 'input', placeholder: 'Musician 2', maxlength: 60 })];
+  const list = h('div', { class: 'stack sm' }, names);
+  let kind = 'music';
+  const kb = ['music', 'art'].map((k) => h('button', { type: 'button', class: `seg ${k === kind ? 'on' : ''}`, onClick: () => { kind = k; kb.forEach((b, i) => b.classList.toggle('on', ['music', 'art'][i] === k)); } }, k === 'music' ? 'Music night' : 'Art show'));
+  const err = h('p', { class: 'form-err' });
+  const save = h('button', { class: 'btn primary block lg' }, 'Create & get QR codes');
+  const close = sheet({ title: 'New show night', sub: 'Each musician or artist gets their own QR, so you can see who brought the crowd.', wide: true, body: h('div', { class: 'stack' },
+    h('label', { class: 'field' }, h('span', {}, 'Name of the night'), title), h('label', { class: 'field' }, h('span', {}, 'Date'), date),
+    h('div', { class: 'field' }, h('span', {}, 'Type'), h('div', { class: 'segs' }, kb)),
+    h('div', { class: 'field' }, h('span', {}, 'Musicians / artists'), list, h('button', { type: 'button', class: 'linkbtn', onClick: () => { const i = h('input', { class: 'input', placeholder: `Musician ${names.length + 1}`, maxlength: 60 }); names.push(i); list.append(i); i.focus(); } }, icon('plus', 14), 'Add another')),
+    err, save) });
+  save.onclick = async () => {
+    err.textContent = ''; save.disabled = true;
+    try {
+      const r = await rpc('udayan_o_show_create', { p_token: T(), p_title: title.value, p_date: date.value || null, p_kind: kind, p_artists: names.map((n) => n.value).filter((v) => v.trim()) });
+      if (!r.ok) { err.textContent = r.message; save.disabled = false; return; }
+      close(); toast('Show night created', 'win'); await load('crowd');
+    } catch (e) { err.textContent = e.message; save.disabled = false; }
+  };
+}
+
+function addArtistSheet(s) {
+  const n = h('input', { class: 'input', placeholder: 'Musician name', maxlength: 60 });
+  const save = h('button', { class: 'btn primary block lg' }, 'Add & get QR');
+  const close = sheet({ title: 'Add a musician', sub: s.title, body: h('div', { class: 'stack' }, h('label', { class: 'field' }, h('span', {}, 'Name'), n), save) });
+  save.onclick = async () => { save.disabled = true; try { const r = await rpc('udayan_o_artist_add', { p_token: T(), p_show_id: s.id, p_name: n.value }); if (!r.ok) { toast(r.message, 'warn'); save.disabled = false; return; } close(); await load('crowd'); toast('Added'); } catch (e) { toast(e.message, 'warn'); save.disabled = false; } };
+}
+async function delShow(s) {
+  if (!(await confirmSheet({ title: `Delete “${s.title}”?`, sub: 'The QR codes stop counting for this night. Contacts already captured are kept.', confirm: 'Delete', danger: true }))) return;
+  try { await rpc('udayan_o_show_delete', { p_token: T(), p_show_id: s.id }); toast('Deleted'); await load('crowd'); } catch (e) { toast(e.message, 'warn'); }
+}
+
+// ═════════════════════════ vouchers ═════════════════════════
+function vouchersView() {
+  const v = O.vouchers;
+  if (!v) return loading();
+  const pending = v.vouchers.filter((x) => x.status === 'pending'), given = v.vouchers.filter((x) => x.status === 'given');
+  return h('div', { class: 'stack lg' },
+    h('section', {}, secHead('To hand over', h('span', { class: 'status wait' }, pending.length)),
+      pending.length ? h('div', { class: 'stack sm' }, pending.map((x) => h('div', { class: 'card pad voucher-o' }, h('div', { class: 'vcode' }, x.code), h('div', { class: 'grow' }, h('b', {}, x.reward), h('small', { class: 'muted' }, `${x.student} · ${x.demo ? '•••••' : prettyPhone(x.phone)} · ${ago(x.at)}`)),
+        h('button', { class: 'btn primary sm', onClick: async () => { try { await rpc('udayan_o_voucher_give', { p_token: T(), p_id: x.id }); toast('Marked as given', 'win'); O.att = null; await load('rewards'); O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: null }); draw(true); } catch (e) { toast(e.message, 'warn'); } } }, 'Mark given')))) :
+        emptyState({ ic: 'gift', title: 'Nothing waiting', text: 'When a student redeems coins, their code shows up here. Check the code, hand over the reward, tap “Mark given”.' })),
+    proTeaser('editor'),
+    given.length ? h('section', {}, secHead('Handed over'), h('div', { class: 'card list' }, given.slice(0, 30).map((x) => h('div', { class: 'srow' }, h('div', { class: 'ri-ic r-redeem' }, icon('check', 16)), h('div', { class: 'grow' }, h('b', {}, x.reward), h('small', { class: 'muted' }, `${x.student} · ${x.code}`)), h('small', { class: 'muted' }, ago(x.given_at || x.at)))))) : null);
+}
+
+// ═════════════════════════ settings ═════════════════════════
+function settingsView() {
+  const s = O.settings;
+  if (!s) return loading();
+  const ph = s.placeholders || {};
+  const ig = h('input', { class: 'input', value: s.instagram, placeholder: 'udayan.art', 'aria-label': 'Instagram handle' });
+  const gr = h('input', { class: 'input', value: s.google_review, placeholder: 'https://g.page/r/…/review', 'aria-label': 'Google review link' });
+  const wa = h('input', { class: 'input', value: s.whatsapp, placeholder: '91XXXXXXXXXX', inputmode: 'numeric', 'aria-label': 'WhatsApp number' });
+  const saveLinks = h('button', { class: 'btn ink' }, 'Save links');
+  saveLinks.onclick = async () => { saveLinks.disabled = true; try { const r = await rpc('udayan_o_social_save', { p_token: T(), p_instagram: ig.value, p_google_review: gr.value, p_whatsapp: wa.value }); if (!r.ok) toast(r.message, 'warn'); else { toast('Saved', 'win'); O.settings = null; await load('settings'); } } catch (e) { toast(e.message, 'warn'); } saveLinks.disabled = false; };
+  const op = h('input', { class: 'input', type: 'password', inputmode: 'numeric', placeholder: 'Current PIN', maxlength: 8, autocomplete: 'current-password' });
+  const np = h('input', { class: 'input', type: 'password', inputmode: 'numeric', placeholder: 'New PIN (4–8 digits)', maxlength: 8, autocomplete: 'new-password' });
+  const savePin = h('button', { class: 'btn ink' }, 'Change PIN');
+  savePin.onclick = async () => { savePin.disabled = true; try { const r = await rpc('udayan_o_pin_change', { p_token: T(), p_old: op.value, p_new: np.value }); if (!r.ok) toast(r.message, 'warn'); else { toast('PIN changed', 'win'); O.defaultPin = false; op.value = np.value = ''; draw(true); } } catch (e) { toast(e.message, 'warn'); } savePin.disabled = false; };
+  return h('div', { class: 'stack lg' },
+    h('section', { class: 'card pad stack' }, secHead('Studio links'),
+      h('p', { class: 'muted' }, 'Students’ “follow” and “review” tasks open these. Replace the placeholders with your real ones.'),
+      h('label', { class: 'field' }, h('span', {}, 'Instagram handle', ph.instagram ? h('em', { class: 'demo-tag' }, 'placeholder') : null), ig),
+      h('label', { class: 'field' }, h('span', {}, 'Google review link', ph.google_review ? h('em', { class: 'demo-tag' }, 'placeholder') : null), gr),
+      h('label', { class: 'field' }, h('span', {}, 'WhatsApp number (with 91)'), wa), saveLinks),
+    h('section', { class: 'card pad stack' }, secHead('Timetable', h('button', { class: 'btn ink sm', onClick: () => classSheet() }, icon('plus', 16), 'Add class')),
+      h('p', { class: 'muted' }, 'Attendance buttons only work during these hours (plus 10 minutes before). The times below are samples — set yours.'),
+      h('div', { class: 'list flat' }, s.classes.map((c) => h('div', { class: 'srow' }, h('div', { class: `ticket-ic k-${c.kind}` }, icon(KIND[c.kind] || 'brush', 18)), h('div', { class: 'grow' }, h('b', {}, c.name), h('small', { class: 'muted' }, `${fmtDays(c.days)} · ${fmtRange(c.starts, c.ends)}`)), h('button', { class: 'icon-btn', 'aria-label': `Edit ${c.name}`, onClick: () => classSheet(c) }, icon('edit', 18)))))),
+    h('section', { class: 'card pad stack' }, secHead('Owner PIN'), h('div', { class: 'two' }, op, np), savePin),
+    h('section', { class: 'card pad stack' }, secHead('Sample data'),
+      h('p', { class: 'muted' }, 'Fill the panel with 30 sample students, a past show night and 75 sample contacts so you can see how it looks with a busy studio. Sample items are tagged and can be removed in one tap.'),
+      h('div', { class: 'row gap' }, s.has_demo ? h('button', { class: 'btn ghost', onClick: async () => { if (await confirmSheet({ title: 'Remove all sample data?', sub: 'Your real students and contacts are not touched.', confirm: 'Remove', danger: true })) { await rpc('udayan_o_demo_clear', { p_token: T() }); toast('Sample data removed'); O.settings = null; O.students = O.crowd = O.att = null; await load('settings'); } } }, icon('trash', 16), 'Remove sample data')
+        : h('button', { class: 'btn primary', onClick: async (e) => { e.currentTarget.disabled = true; try { await rpc('udayan_o_demo_load', { p_token: T() }); toast('Sample data loaded — have a look around', 'win'); O.settings = null; O.students = O.crowd = O.att = null; await load('settings'); } catch (er) { toast(er.message, 'warn'); } } }, icon('sparkle', 16), 'Load sample data'))),
+    h('section', {}, secHead('Full version', h('span', { class: 'status wait' }, 'Locked')), h('div', { class: 'stack sm' }, Object.keys(PRO).map((k) => proTeaser(k, true)))));
+}
+
+function classSheet(c) {
+  const name = h('input', { class: 'input', value: c?.name || '', placeholder: 'e.g. Watercolour for beginners', maxlength: 60 });
+  let kind = c?.kind || 'art'; const days = new Set(c?.days || []);
+  const st = h('input', { class: 'input', type: 'time', value: c?.starts || '16:00' }), en = h('input', { class: 'input', type: 'time', value: c?.ends || '17:00' });
+  const kb = ['art', 'music', 'dance'].map((k) => h('button', { type: 'button', class: `seg ${k === kind ? 'on' : ''}`, onClick: () => { kind = k; kb.forEach((b, i) => b.classList.toggle('on', ['art', 'music', 'dance'][i] === k)); } }, k[0].toUpperCase() + k.slice(1)));
+  const db = [1, 2, 3, 4, 5, 6, 0].map((d) => h('button', { type: 'button', class: `daychip ${days.has(d) ? 'on' : ''}`, 'aria-pressed': days.has(d), onClick: (e) => { days.has(d) ? days.delete(d) : days.add(d); e.currentTarget.classList.toggle('on'); } }, DAY[d]));
+  const err = h('p', { class: 'form-err' });
+  const save = h('button', { class: 'btn primary block lg' }, c ? 'Save changes' : 'Add class');
+  const body = h('div', { class: 'stack' }, h('label', { class: 'field' }, h('span', {}, 'Class name'), name), h('div', { class: 'field' }, h('span', {}, 'Type'), h('div', { class: 'segs' }, kb)),
+    h('div', { class: 'field' }, h('span', {}, 'Days'), h('div', { class: 'chips' }, db)), h('div', { class: 'two' }, h('label', { class: 'field' }, h('span', {}, 'Starts'), st), h('label', { class: 'field' }, h('span', {}, 'Ends'), en)), err, save,
+    c ? h('button', { class: 'btn danger-ghost block', onClick: async () => { if (await confirmSheet({ title: `Remove “${c.name}”?`, sub: 'It disappears from students’ screens. Past attendance is kept.', confirm: 'Remove', danger: true })) { await rpc('udayan_o_class_remove', { p_token: T(), p_id: c.id }); close(); toast('Class removed'); O.settings = null; await load('settings'); } } }, 'Remove this class') : null);
+  const close = sheet({ title: c ? 'Edit class' : 'Add a class', wide: true, body });
+  save.onclick = async () => {
+    err.textContent = ''; save.disabled = true;
+    try { const r = await rpc('udayan_o_class_save', { p_token: T(), p_id: c?.id ?? null, p_name: name.value, p_kind: kind, p_days: [...days], p_start: st.value, p_end: en.value }); if (!r.ok) { err.textContent = r.message; save.disabled = false; return; } close(); toast('Saved', 'win'); O.settings = null; await load('settings'); } catch (e) { err.textContent = e.message; save.disabled = false; }
+  };
+}
+
+// ═════════════════════════ locked (full version) ═════════════════════════
+function proTeaser(key, compact = false) {
+  const p = PRO[key];
+  return h('button', { class: `pro ${compact ? 'compact' : ''}`, onClick: () => proSheet(key) },
+    h('div', { class: 'pro-ic' }, p.ic === 'coin' ? coin(24) : icon(p.ic, 22)),
+    h('div', { class: 'grow' }, h('h4', {}, p.title), h('p', { class: 'muted' }, compact ? p.text.split('. ')[0].replace(/\.$/, '') + '.' : p.text)),
+    h('span', { class: 'lock-badge' }, icon('lock', 13), 'Full version'));
+}
+
+function proSheet(key) {
+  const p = PRO[key];
+  const contact = config().proContact;
+  const link = contact ? `https://wa.me/${String(contact).replace(/\D/g, '')}?text=${encodeURIComponent(`Hi! I'd like to know more about the Udayan full version — ${p.title}.`)}` : null;
+  sheet({ title: p.title, sub: 'Part of the Udayan full version', body: h('div', { class: 'stack' },
+    h('div', { class: 'pro-hero' }, p.ic === 'coin' ? coin(40) : icon(p.ic, 36)),
+    h('p', {}, p.text),
+    h('ul', { class: 'perks col dark' }, ['Everything in the free version, plus this', 'Set up and maintained for you', 'Works with the data you’re already collecting'].map((t) => h('li', {}, icon('check', 16), t))),
+    link ? h('a', { class: 'btn primary block lg', href: link, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 18), 'Ask about the full version') : h('p', { class: 'fine center' }, 'Ask whoever set this up for you to switch it on.')) });
+}
