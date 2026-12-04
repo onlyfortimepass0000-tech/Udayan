@@ -11,13 +11,6 @@ const TABS = [
   { id: 'settings', label: 'Settings', ic: 'settings' },
 ];
 const KIND = { art: 'brush', music: 'music', dance: 'dance' };
-const PRO = {
-  radar: { ic: 'flame', title: 'Renewal Radar', text: 'See who is approaching month 12, how engaged they are, and nudge them on WhatsApp with their coin balance — in one tap.' },
-  broadcast: { ic: 'megaphone', title: 'WhatsApp broadcast & CSV export', text: 'Message your whole crowd about the next show or workshop, and download every contact as a spreadsheet.' },
-  editor: { ic: 'coin', title: 'Rewards & coin-rules editor', text: 'Change what coins are worth, add or retire rewards, run double-coin weeks and festival campaigns.' },
-  shop: { ic: 'candle', title: 'Candle & gift shop', text: 'A beautiful shop page for your candles and creative items, with a bulk-order enquiry form for 100–150 piece corporate and festive orders.' },
-  report: { ic: 'trophy', title: 'Artist report card', text: 'After every show, auto-send each musician a card with the contacts they brought and how many became students.' },
-};
 
 const O = { tab: 'today', day: null, att: null, tasks: null, students: null, crowd: null, leads: null, leadQ: '', leadOffset: 0, vouchers: null, settings: null, filter: 'all', q: '', defaultPin: false };
 let root, alive = true, timer;
@@ -154,17 +147,36 @@ function tasksView() {
   if (!t) return loading();
   return h('div', { class: 'stack lg' },
     h('div', { class: 'row between' }, h('p', { class: 'muted grow' }, 'These are the tasks students see on their Earn tab.'), h('button', { class: 'btn primary', onClick: addTaskSheet }, icon('plus', 18), 'Add task')),
-    t.claims.length ? h('section', {}, secHead('Waiting for approval', h('span', { class: 'status wait' }, t.claims.length)),
+    followCard(t),
+    t.claims.length ? h('section', {}, secHead('Waiting for your OK', h('span', { class: 'status wait' }, t.claims.length)),
       h('div', { class: 'stack sm' }, t.claims.map((c) => h('div', { class: 'card pad claim' }, h('i', { class: 'av', style: { '--h': hue(c.student) } }, initials(c.student)),
-        h('div', { class: 'grow' }, h('b', {}, c.student), h('small', { class: 'muted' }, `${c.task} · ${ago(c.at)} · ${prettyPhone(c.phone)}`)),
+        h('div', { class: 'grow' }, h('b', {}, c.student), h('small', { class: 'muted' }, `${c.task}${c.handle ? ' · ' + (c.proof === 'name' ? 'review by “' + c.handle + '”' : '@' + c.handle) : ''} · ${ago(c.at)} · ${prettyPhone(c.phone)}`)),
         h('span', { class: 'task-c' }, '+' + c.coins, coin(18)),
         h('button', { class: 'icon-btn deny', 'aria-label': 'Reject', onClick: () => decide(c.id, false) }, icon('x', 18)),
         h('button', { class: 'icon-btn ok', 'aria-label': 'Approve', onClick: () => decide(c.id, true) }, icon('check', 18)))))) : null,
     h('section', {}, secHead('Live tasks', h('span', { class: 'muted' }, `${t.tasks.length} active`)),
       t.tasks.length ? h('div', { class: 'stack sm' }, t.tasks.map((k) => h('div', { class: 'card pad task-row' }, h('div', { class: 'task-ic' }, icon({ instagram: 'instagram', star: 'star', camera: 'camera', friends: 'friends' }[k.icon] || 'sparkle', 20)),
-        h('div', { class: 'grow' }, h('h4', {}, k.title), h('p', { class: 'muted' }, `${k.verify === 'auto' ? 'Instant' : 'You approve'} · ${k.done} done${k.pending ? ` · ${k.pending} waiting` : ''}`)),
+        h('div', { class: 'grow' }, h('h4', {}, k.title), h('p', { class: 'muted' }, `${k.proof === 'code' ? 'Verified by code word · instant' : k.proof === 'name' ? 'Visit checked · you confirm the review' : 'You approve'} · ${k.done} done${k.pending ? ` · ${k.pending} waiting` : ''}`)),
         h('span', { class: 'task-c' }, '+' + k.coins, coin(18)),
         h('button', { class: 'icon-btn deny', 'aria-label': `Delete ${k.title}`, onClick: () => delTask(k) }, icon('trash', 18))))) : emptyState({ ic: 'bolt', title: 'No tasks yet', text: 'Add your first one — e.g. “Follow us on Instagram”.' })));
+}
+
+function followCard(t) {
+  const code = t.follow_code;
+  return h('section', { class: 'card pad stack follow-card' },
+    h('div', { class: 'row between' }, h('div', {}, h('h4', {}, 'Instagram follow check'), h('p', { class: 'muted' }, `Students follow @${t.instagram || 'your page'}, find the code word in your bio and type it in. Coins arrive instantly — no approval from you.`)),
+      t.follow_code_placeholder ? h('span', { class: 'status wait' }, 'Set your own') : h('span', { class: 'status ok' }, 'Active')),
+    h('div', { class: 'row gap center' }, h('code', { class: 'urlbox grow' }, code), h('button', { class: 'btn ghost', onClick: () => codeSheet(code) }, icon('edit', 16), 'Change')),
+    h('p', { class: 'fine' }, `Put “code: ${code}” in your Instagram bio. Each Instagram account can claim only once, and guesses are rate-limited.`));
+}
+function codeSheet(cur) {
+  const inp = h('input', { class: 'input', value: cur, maxlength: 20, placeholder: 'e.g. CANVAS', autocapitalize: 'characters' });
+  const err = h('p', { class: 'form-err' }); const save = h('button', { class: 'btn primary block lg' }, 'Save code word');
+  const close = sheet({ title: 'Code word', sub: 'Pick something easy to read in a bio. Change it any time to stop old claims.', body: h('div', { class: 'stack' }, h('label', { class: 'field' }, h('span', {}, 'Code word'), inp), err, save) });
+  save.onclick = async () => {
+    err.textContent = ''; save.disabled = true;
+    try { const r = await rpc('udayan_o_follow_code_save', { p_token: T(), p_code: inp.value }); if (!r.ok) { err.textContent = r.message; save.disabled = false; return; } close(); toast('Code word saved', 'win'); await load('tasks'); } catch (e) { err.textContent = e.message; save.disabled = false; }
+  };
 }
 
 async function decide(id, ok) {
@@ -178,14 +190,12 @@ async function delTask(k) {
 function addTaskSheet() {
   const ig = O.settings?.instagram;
   const TPL = [
-    { title: 'Follow us on Instagram', coins: 10, icon: 'instagram', url: ig ? `https://instagram.com/${ig}` : '', description: 'Follow the studio and see what everyone is making.' },
     { title: 'Share a class moment on your story', coins: 5, icon: 'camera', url: ig ? `https://instagram.com/${ig}` : '', description: 'Tag the studio in a story from class.' },
     { title: 'Bring a friend to a trial class', coins: 25, icon: 'friends', url: '', description: 'We confirm at the studio when your friend joins.' },
     { title: 'Come to our next show night', coins: 15, icon: 'star', url: '', description: 'Show your coin wallet at the door.' },
   ];
   const f = { title: h('input', { class: 'input', placeholder: 'e.g. Follow us on Instagram', maxlength: 80 }), desc: h('input', { class: 'input', placeholder: 'One short line (optional)', maxlength: 200 }), url: h('input', { class: 'input', placeholder: 'https://… (optional link)', type: 'url' }), coins: h('input', { class: 'input', type: 'number', min: 1, max: 500, value: 10 }) };
-  let verify = 'owner', ic = 'spark';
-  const verBtns = ['owner', 'auto'].map((v) => h('button', { type: 'button', class: `seg ${v === verify ? 'on' : ''}`, onClick: () => { verify = v; verBtns.forEach((b, i) => b.classList.toggle('on', ['owner', 'auto'][i] === v)); } }, v === 'owner' ? 'I approve it' : 'Instant coins'));
+  let ic = 'spark';
   const icBtns = ['spark', 'instagram', 'star', 'camera', 'friends'].map((k) => h('button', { type: 'button', class: `ic-opt ${k === ic ? 'on' : ''}`, 'aria-label': k, onClick: () => { ic = k; icBtns.forEach((b) => b.classList.toggle('on', b.dataset.k === k)); }, dataset: { k } }, icon({ spark: 'sparkle' }[k] || k, 20)));
   const err = h('p', { class: 'form-err' });
   const save = h('button', { class: 'btn primary block lg' }, 'Add task');
@@ -197,12 +207,12 @@ function addTaskSheet() {
     h('label', { class: 'field' }, h('span', {}, 'Link students should open'), f.url),
     h('label', { class: 'field' }, h('span', {}, 'Short description'), f.desc),
     h('div', { class: 'field' }, h('span', {}, 'Icon'), h('div', { class: 'ic-row' }, icBtns)),
-    h('div', { class: 'field' }, h('span', {}, 'Coins are given…'), h('div', { class: 'segs' }, verBtns)),
+    h('p', { class: 'fine' }, 'You approve each one from “Waiting for your OK”, so coins only go to people who really did it.'),
     err, save) });
   save.onclick = async () => {
     err.textContent = ''; save.disabled = true;
     try {
-      const r = await rpc('udayan_o_task_add', { p_token: T(), p_title: f.title.value, p_description: f.desc.value, p_coins: Number(f.coins.value), p_url: f.url.value, p_verify: verify, p_icon: ic });
+      const r = await rpc('udayan_o_task_add', { p_token: T(), p_title: f.title.value, p_description: f.desc.value, p_coins: Number(f.coins.value), p_url: f.url.value, p_icon: ic });
       if (!r.ok) { err.textContent = r.message; save.disabled = false; return; }
       close(); toast('Task added — students can see it now', 'win'); await load('tasks');
     } catch (e) { err.textContent = e.message; save.disabled = false; }
@@ -225,7 +235,6 @@ function studentsView() {
     h('div', { class: 'grid2' },
       h('section', { class: 'card pad' }, secHead('Attendance · last 8 weeks'), h('div', { class: 'bars' }, d.weekly.map((w, i) => h('div', { class: 'bcol' }, h('b', {}, w.count || ''), h('i', { class: i === d.weekly.length - 1 ? 'cur' : '', style: { height: Math.max(3, (w.count / maxW) * 100) + '%' } }), h('small', {}, w.week.split(' ')[0]))))),
       h('section', { class: 'card pad' }, secHead('By class · last 30 days'), h('div', { class: 'hbars' }, d.by_class.map((c) => h('div', { class: 'hrow' }, h('span', {}, c.name), h('div', { class: 'bar' }, h('i', { class: `k-${c.kind}`, style: { width: Math.max(c.count ? 4 : 0, (c.count / maxC) * 100) + '%' } })), h('b', {}, c.count)))))),
-    proTeaser('radar'),
     h('section', {}, secHead('Everyone', h('span', { class: 'muted' }, `${list.length} shown`)), search,
       h('div', { class: 'chips filterrow' }, filters.map(([id, label, n]) => h('button', { class: `chip btn-chip ${O.filter === id ? 'on' : ''}`, onClick: () => { O.filter = id; draw(true); } }, label, h('b', {}, n)))),
       list.length ? h('div', { class: 'card list' }, list.map(studentRow)) : h('p', { class: 'muted pad' }, 'No one matches.')));
@@ -246,11 +255,10 @@ function crowdView() {
   const t = c.totals;
   const shows = c.shows;
   return h('div', { class: 'stack lg' },
-    h('div', { class: 'row between' }, h('p', { class: 'muted grow' }, 'Every musician gets their own QR. Their crowd plays the game and leaves a name + number.'), h('button', { class: 'btn primary', onClick: newShowSheet }, icon('plus', 18), 'New show night')),
+    h('div', { class: 'row between' }, h('p', { class: 'muted grow' }, 'Every musician gets their own QR. Their crowd plays the game and leaves a name + number.'), h('div', { class: 'row gap' }, h('button', { class: 'btn ghost', onClick: () => qrSheet({ name: 'Udayan Art & Music Avenue', code: '' }, { title: 'The Udayan game' }) }, icon('qr', 18), 'Studio game QR'), h('button', { class: 'btn primary', onClick: newShowSheet }, icon('plus', 18), 'New show night'))),
     h('div', { class: 'kpis four' }, kpi('Contacts captured', t.contacts, 'users'), kpi('Show entries', t.entries, 'mic'), kpi('Already students', t.students_matched, 'check'), kpi('With consent', t.consented, 'lock')),
     shows.length ? shows.map(showCard) : emptyState({ ic: 'mic', title: 'No show nights yet', text: 'Create one, add the musicians, print their QR codes — done.' }),
-    proTeaser('report'),
-    h('section', {}, secHead('All contacts', h('button', { class: 'linkbtn', onClick: () => proSheet('broadcast') }, icon('lock', 14), 'Export CSV')),
+    h('section', {}, secHead('All contacts'),
       (() => { const q = h('input', { class: 'input search', type: 'search', placeholder: 'Search name or number', value: O.leadQ, 'aria-label': 'Search contacts' }); q.onchange = async () => { O.leadQ = q.value; O.leads = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0 }); O.leadOffset = 0; draw(true); }; return q; })(),
       O.leads?.rows.length ? h('div', { class: 'card list' }, O.leads.rows.map(leadRow)) : h('p', { class: 'muted pad' }, 'No contacts yet.'),
       O.leads && O.leads.rows.length < O.leads.total ? h('button', { class: 'btn ghost block', onClick: async () => { O.leadOffset += 40; const more = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: O.leadOffset }); O.leads.rows.push(...more.rows); draw(true); } }, `Show more (${O.leads.total - O.leads.rows.length} left)`) : null));
@@ -275,7 +283,7 @@ function leadRow(l) {
     l.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${l.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${l.name}` }, icon('whatsapp', 18)));
 }
 
-const showUrl = (code) => `${location.origin}/#/show/${code}`;
+const showUrl = (code) => `${location.origin}/#/show${code ? '/' + code : ''}`;
 
 function qrSvg(url, cell = 6) { const q = qrcode(0, 'M'); q.addData(url); q.make(); return { q, svg: q.createSvgTag({ cellSize: cell, margin: 0, scalable: true }) }; }
 
@@ -287,7 +295,7 @@ function qrSheet(a, s) {
     h('code', { class: 'urlbox' }, url),
     h('div', { class: 'row gap' }, h('button', { class: 'btn ghost grow', onClick: () => copyText(url, 'Link copied') }, icon('copy', 18), 'Copy link'), h('button', { class: 'btn primary grow', onClick: () => downloadPoster(a, s, url) }, icon('download', 18), 'Save poster')),
     h('a', { class: 'btn ghost block', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Preview the page', icon('arrow', 16)));
-  sheet({ title: `${a.name}’s QR`, sub: 'Print it, put it on stage, or send the link to the musician.', body });
+  sheet({ title: a.code ? `${a.name}’s QR` : 'Studio game QR', sub: a.code ? 'Print it, put it on stage, or send the link to the musician.' : 'One QR for the studio wall, the desk or Instagram — anyone who scans can play.', body });
 }
 
 async function downloadPoster(a, s, url) {
@@ -355,7 +363,6 @@ function vouchersView() {
       pending.length ? h('div', { class: 'stack sm' }, pending.map((x) => h('div', { class: 'card pad voucher-o' }, h('div', { class: 'vcode' }, x.code), h('div', { class: 'grow' }, h('b', {}, x.reward), h('small', { class: 'muted' }, `${x.student} · ${x.demo ? '•••••' : prettyPhone(x.phone)} · ${ago(x.at)}`)),
         h('button', { class: 'btn primary sm', onClick: async () => { try { await rpc('udayan_o_voucher_give', { p_token: T(), p_id: x.id }); toast('Marked as given', 'win'); O.att = null; await load('rewards'); O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: null }); draw(true); } catch (e) { toast(e.message, 'warn'); } } }, 'Mark given')))) :
         emptyState({ ic: 'gift', title: 'Nothing waiting', text: 'When a student redeems coins, their code shows up here. Check the code, hand over the reward, tap “Mark given”.' })),
-    proTeaser('editor'),
     given.length ? h('section', {}, secHead('Handed over'), h('div', { class: 'card list' }, given.slice(0, 30).map((x) => h('div', { class: 'srow' }, h('div', { class: 'ri-ic r-redeem' }, icon('check', 16)), h('div', { class: 'grow' }, h('b', {}, x.reward), h('small', { class: 'muted' }, `${x.student} · ${x.code}`)), h('small', { class: 'muted' }, ago(x.given_at || x.at)))))) : null);
 }
 
@@ -387,7 +394,7 @@ function settingsView() {
       h('p', { class: 'muted' }, 'Fill the panel with 30 sample students, a past show night and 75 sample contacts so you can see how it looks with a busy studio. Sample items are tagged and can be removed in one tap.'),
       h('div', { class: 'row gap' }, s.has_demo ? h('button', { class: 'btn ghost', onClick: async () => { if (await confirmSheet({ title: 'Remove all sample data?', sub: 'Your real students and contacts are not touched.', confirm: 'Remove', danger: true })) { await rpc('udayan_o_demo_clear', { p_token: T() }); toast('Sample data removed'); O.settings = null; O.students = O.crowd = O.att = null; await load('settings'); } } }, icon('trash', 16), 'Remove sample data')
         : h('button', { class: 'btn primary', onClick: async (e) => { e.currentTarget.disabled = true; try { await rpc('udayan_o_demo_load', { p_token: T() }); toast('Sample data loaded — have a look around', 'win'); O.settings = null; O.students = O.crowd = O.att = null; await load('settings'); } catch (er) { toast(er.message, 'warn'); } } }, icon('sparkle', 16), 'Load sample data'))),
-    h('section', {}, secHead('Full version', h('span', { class: 'status wait' }, 'Locked')), h('div', { class: 'stack sm' }, Object.keys(PRO).map((k) => proTeaser(k, true)))));
+    null);
 }
 
 function classSheet(c) {
@@ -406,24 +413,4 @@ function classSheet(c) {
     err.textContent = ''; save.disabled = true;
     try { const r = await rpc('udayan_o_class_save', { p_token: T(), p_id: c?.id ?? null, p_name: name.value, p_kind: kind, p_days: [...days], p_start: st.value, p_end: en.value }); if (!r.ok) { err.textContent = r.message; save.disabled = false; return; } close(); toast('Saved', 'win'); O.settings = null; await load('settings'); } catch (e) { err.textContent = e.message; save.disabled = false; }
   };
-}
-
-// ═════════════════════════ locked (full version) ═════════════════════════
-function proTeaser(key, compact = false) {
-  const p = PRO[key];
-  return h('button', { class: `pro ${compact ? 'compact' : ''}`, onClick: () => proSheet(key) },
-    h('div', { class: 'pro-ic' }, p.ic === 'coin' ? coin(24) : icon(p.ic, 22)),
-    h('div', { class: 'grow' }, h('h4', {}, p.title), h('p', { class: 'muted' }, compact ? p.text.split('. ')[0].replace(/\.$/, '') + '.' : p.text)),
-    h('span', { class: 'lock-badge' }, icon('lock', 13), 'Full version'));
-}
-
-function proSheet(key) {
-  const p = PRO[key];
-  const contact = config().proContact;
-  const link = contact ? `https://wa.me/${String(contact).replace(/\D/g, '')}?text=${encodeURIComponent(`Hi! I'd like to know more about the Udayan full version — ${p.title}.`)}` : null;
-  sheet({ title: p.title, sub: 'Part of the Udayan full version', body: h('div', { class: 'stack' },
-    h('div', { class: 'pro-hero' }, p.ic === 'coin' ? coin(40) : icon(p.ic, 36)),
-    h('p', {}, p.text),
-    h('ul', { class: 'perks col dark' }, ['Everything in the free version, plus this', 'Set up and maintained for you', 'Works with the data you’re already collecting'].map((t) => h('li', {}, icon('check', 16), t))),
-    link ? h('a', { class: 'btn primary block lg', href: link, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 18), 'Ask about the full version') : h('p', { class: 'fine center' }, 'Ask whoever set this up for you to switch it on.')) });
 }

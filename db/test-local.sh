@@ -7,4 +7,5 @@ psql -v ON_ERROR_STOP=1 -q -d "$DB" -c "drop schema if exists udayan cascade;" \
   -c "do \$\$ begin if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if; if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if; end \$\$;"
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/01_schema.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/02_functions.sql
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/03_verify_games.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test.sql 2>&1 | sed -e 's/^psql:db\/test.sql:[0-9]*: //'
