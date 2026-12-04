@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Fresh local database for dev / e2e (no test data).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+DB="${UDAYAN_DB:-udayan_dev}"
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -c "drop schema if exists udayan cascade;" \
+  -c "do \$\$ begin if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if; if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if; end \$\$;" 2>/dev/null
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/01_schema.sql
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/02_functions.sql
