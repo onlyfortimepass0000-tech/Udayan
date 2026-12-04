@@ -7,7 +7,7 @@ set client_min_messages = warning;
 create or replace function pg_temp.ok(cond boolean, msg text) returns void language plpgsql as $$
 begin if cond is not true then raise exception 'FAIL: %', msg; end if; raise notice 'ok   - %', msg; end $$;
 
-truncate udayan.attendance, udayan.ledger, udayan.task_claims, udayan.redemptions, udayan.lead_entries, udayan.leads,
+truncate udayan.attendance, udayan.ledger, udayan.task_claims, udayan.task_opens, udayan.game_plays, udayan.redemptions, udayan.lead_entries, udayan.leads,
          udayan.artists, udayan.shows, udayan.session_overrides, udayan.enrollments, udayan.sessions, udayan.owner_attempts,
          udayan.students restart identity cascade;
 
@@ -15,7 +15,7 @@ do $$
 declare
   r jsonb; tok text; otok text; cid_live bigint; cid_soon bigint; cid_past bigint; cid_none bigint; cid_ov bigint;
   n timestamp := udayan.ist_now(); dow int := extract(dow from udayan.ist_now())::int; i int; tid bigint; claim bigint;
-  acode text; sid bigint; bal int;
+  acode text; sid bigint; bal int; rid bigint; tok2 text;
 begin
   -- phones
   perform pg_temp.ok(udayan.norm_phone('+91 98765 43211') = '9876543211', 'phone: +91 and spaces normalised');
@@ -107,11 +107,60 @@ begin
   perform pg_temp.ok(jsonb_array_length(r->'tasks') = 4, 'tasks: 4 seeded');
   perform pg_temp.ok((r->'tasks'->0->>'url') like 'https://instagram.com/%' or (r->'tasks'->0->>'url') like 'https://search.google.com/%', 'tasks: url placeholders resolved');
   select id into tid from udayan.tasks where title like 'Follow%';
+  select id into rid from udayan.tasks where title like '%Google review%';
+  perform pg_temp.ok((select proof from udayan.tasks where id = tid) = 'code' and (select verify from udayan.tasks where id = tid) = 'auto', 'tasks: Instagram follow is code-verified, instant');
   bal := udayan.balance(sid);
-  r := public.udayan_claim_task(tok, tid);
-  perform pg_temp.ok(r->>'status' = 'pending' and udayan.balance(sid) = bal, 'task: owner-verified claim is pending, no coins yet');
-  r := public.udayan_claim_task(tok, tid);
+  r := public.udayan_task_claim(tok, tid, 'CANVAS', 'aryan.s');
+  perform pg_temp.ok(r->>'error' = 'NOT_OPENED' and udayan.balance(sid) = bal, 'verify: cannot claim without opening the link');
+  r := public.udayan_task_open(tok, tid);
+  perform pg_temp.ok((r->>'ok')::boolean and (r->>'wait_s')::int between 1 and 15, 'verify: opening the link starts a wait');
+  r := public.udayan_task_claim(tok, tid, 'CANVAS', 'aryan.s');
+  perform pg_temp.ok(r->>'error' = 'TOO_FAST', 'verify: claiming straight after opening is refused');
+  update udayan.task_opens set opened_at = now() - interval '20 seconds' where task_id = tid;
+  r := public.udayan_task_claim(tok, tid, 'WRONGWORD', 'aryan.s');
+  perform pg_temp.ok(r->>'error' = 'WRONG_CODE' and udayan.balance(sid) = bal, 'verify: wrong code word earns nothing');
+  r := public.udayan_task_claim(tok, tid, 'canvas', 'not a handle!');
+  perform pg_temp.ok(r->>'error' = 'BAD_HANDLE', 'verify: invalid Instagram handle refused');
+  r := public.udayan_task_claim(tok, tid, ' canvas ', '@Aryan.S');
+  perform pg_temp.ok(r->>'status' = 'approved' and udayan.balance(sid) = bal + 10, 'verify: right code + handle pays instantly, no owner step');
+  r := public.udayan_task_claim(tok, tid, 'CANVAS', 'aryan.s');
   perform pg_temp.ok(r->>'error' = 'ALREADY', 'task: cannot claim twice');
+
+  -- a second student: same Instagram account refused, brute force locked
+  r := public.udayan_student_login('9123456780', 'Second Student');
+  tok2 := r->>'token';
+  perform public.udayan_task_open(tok2, tid);
+  update udayan.task_opens set opened_at = now() - interval '20 seconds' where task_id = tid;
+  r := public.udayan_task_claim(tok2, tid, 'CANVAS', 'aryan.s');
+  perform pg_temp.ok(r->>'error' = 'HANDLE_USED', 'verify: one Instagram account cannot pay two students');
+  for i in 1..5 loop perform public.udayan_task_claim(tok2, tid, 'GUESS' || i, 'other.acc'); end loop;
+  r := public.udayan_task_claim(tok2, tid, 'CANVAS', 'other.acc');
+  perform pg_temp.ok(r->>'error' = 'LOCKED', 'verify: five wrong guesses lock the code entry');
+
+  -- review: needs the visit + reviewer name, then the owner confirms
+  bal := udayan.balance(sid);
+  r := public.udayan_task_open(tok, rid);
+  update udayan.task_opens set opened_at = now() - interval '20 seconds' where task_id = rid;
+  r := public.udayan_task_claim(tok, rid, null, null);
+  perform pg_temp.ok(r->>'error' = 'BAD_NAME', 'verify: review needs the reviewer name');
+  r := public.udayan_task_claim(tok, rid, null, 'Aryan S');
+  perform pg_temp.ok(r->>'status' = 'pending' and udayan.balance(sid) = bal, 'verify: review claim waits for the owner, no coins yet');
+
+  -- games
+  bal := udayan.balance(sid);
+  r := public.udayan_game_play(tok, 'music', 'soul', '{"picks":["a","b","c"]}');
+  perform pg_temp.ok((r->>'first')::boolean and (r->>'coins')::int = 5 and udayan.balance(sid) = bal + 5, 'game: first play of a quiz pays +5');
+  r := public.udayan_game_play(tok, 'music', 'raga', null);
+  perform pg_temp.ok(not (r->>'first')::boolean and (r->>'coins')::int = 0 and udayan.balance(sid) = bal + 5, 'game: replays are free but not paid');
+  r := public.udayan_game_play(tok, 'music', 'dreamer', null);
+  perform pg_temp.ok(r->>'error' = 'BAD_GAME', 'game: result must belong to the quiz');
+  r := public.udayan_game_play(tok, 'chess', 'soul', null);
+  perform pg_temp.ok(r->>'error' = 'BAD_GAME', 'game: unknown quiz refused');
+  r := public.udayan_game_play(tok, 'art', 'bold', null);
+  perform pg_temp.ok((r->>'coins')::int = 5, 'game: art quiz pays too');
+  r := public.udayan_games(tok);
+  perform pg_temp.ok((r->'quizzes'->0->>'plays')::int = 2 and r->'quizzes'->0->>'latest' = 'raga' and jsonb_array_length(r->'history') = 3, 'game: results + history are kept');
+  perform pg_temp.ok(udayan.balance(sid) = bal + 10, 'game: balance matches');
 
   -- owner
   r := public.udayan_owner_login('0000');
@@ -121,7 +170,7 @@ begin
   otok := r->>'token';
   begin perform public.udayan_o_students(tok); perform pg_temp.ok(false, 'student token must not open owner'); exception when others then perform pg_temp.ok(sqlerrm = 'UNAUTHORIZED', 'owner: student token cannot call owner RPC'); end;
   r := public.udayan_o_tasks(otok);
-  perform pg_temp.ok(jsonb_array_length(r->'claims') = 1, 'owner: sees 1 pending claim');
+  perform pg_temp.ok(jsonb_array_length(r->'claims') = 1 and r->'claims'->0->>'handle' = 'Aryan S', 'owner: sees 1 pending review claim with the reviewer name');
   claim := (r->'claims'->0->>'id')::bigint;
   bal := udayan.balance(sid);
   perform public.udayan_o_claim_decide(otok, claim, true);
@@ -163,7 +212,7 @@ begin
   r := public.udayan_o_attendance(otok);
   perform pg_temp.ok((r->>'is_today')::boolean and jsonb_array_length(r->'classes') >= 3, 'owner: attendance sheet lists today''s classes');
   r := public.udayan_o_students(otok);
-  perform pg_temp.ok((r->'kpi'->>'students')::int = 2, 'owner: student KPIs');
+  perform pg_temp.ok((r->'kpi'->>'students')::int = 3, 'owner: student KPIs');
 
   -- show nights & capture
   r := public.udayan_o_show_create(otok, 'Saturday Sunset Sessions', current_date + 3, 'music', array['Rohan Kapoor', 'Mira & the Strings', '  ']);
@@ -235,7 +284,7 @@ begin
   perform public.udayan_o_demo_clear(otok);
   perform pg_temp.ok((select count(*) from udayan.students where demo) = 0 and (select count(*) from udayan.leads where demo) = 0
                      and (select count(*) from udayan.shows where demo) = 0, 'demo: clears completely');
-  perform pg_temp.ok((select count(*) from udayan.students) = 2 and (select count(*) from udayan.leads) = 4, 'demo: real data untouched');
+  perform pg_temp.ok((select count(*) from udayan.students) = 3 and (select count(*) from udayan.leads) = 4, 'demo: real data untouched');
 
   -- direct table access is impossible for the API roles
   perform pg_temp.ok(not has_table_privilege('anon', 'udayan.students', 'select'), 'security: anon has no table grants');

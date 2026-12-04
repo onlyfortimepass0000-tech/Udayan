@@ -8,7 +8,7 @@ export function h(tag, attrs, ...kids) {
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === false || v == null) continue;
     if (k === 'class') el.className = v;
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'style' && typeof v === 'object') { for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith('--')) el.style.setProperty(sk, sv); else el.style[sk] = sv; } }
     else if (k === 'html') el.innerHTML = v;
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
     else if (k === 'dataset') Object.assign(el.dataset, v);
@@ -84,6 +84,7 @@ const P = {
   guitar: 'M14 10l6-6M17 4l3 3M13 11a3 3 0 0 0-4 0c-1 1-1 2-2 2.5S4 14 4 16.5 6.5 21 9 21s3-1.5 3.5-3 1.5-1 2.5-2a3 3 0 0 0 0-4z',
   flag: 'M5 21V4M5 4h11l-1.5 4L16 12H5',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  game: 'M7 7h10a5 5 0 0 1 5 5v1.5a3 3 0 0 1-5.3 1.9L15 13.5H9L7.3 15.4A3 3 0 0 1 2 13.5V12a5 5 0 0 1 5-5zM8 10v3M6.5 11.5h3M16 11h.01M18 12.5h.01',
 };
 
 export function icon(name, size = 22, extra = '') {
