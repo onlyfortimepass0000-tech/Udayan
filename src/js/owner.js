@@ -12,7 +12,7 @@ const TABS = [
 ];
 const KIND = { art: 'brush', music: 'music', dance: 'dance' };
 
-const O = { tab: 'today', day: null, att: null, tasks: null, students: null, crowd: null, leads: null, leadQ: '', leadOffset: 0, vouchers: null, settings: null, filter: 'all', q: '', defaultPin: false };
+const O = { people: null, demand: null, seg: 'students', tab: 'today', day: null, att: null, tasks: null, students: null, crowd: null, leads: null, leadQ: '', leadOffset: 0, vouchers: null, settings: null, filter: 'all', q: '', defaultPin: false };
 let root, alive = true, timer;
 
 export async function renderOwner(el, route) {
@@ -68,7 +68,7 @@ async function load(t, quiet = false) {
   try {
     if (t === 'today') O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: O.day });
     if (t === 'tasks') { [O.tasks, O.settings] = await Promise.all([rpc('udayan_o_tasks', { p_token: T() }), O.settings || rpc('udayan_o_settings', { p_token: T() })]); }
-    if (t === 'students') O.students = await rpc('udayan_o_students', { p_token: T() });
+    if (t === 'students') [O.students, O.people, O.demand] = await Promise.all([rpc('udayan_o_students', { p_token: T() }), rpc('udayan_o_people', { p_token: T() }), rpc('udayan_o_demand', { p_token: T() })]);
     if (t === 'crowd') { [O.crowd, O.leads] = await Promise.all([rpc('udayan_o_crowd', { p_token: T() }), rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0 })]); O.leadOffset = 0; }
     if (t === 'rewards') O.vouchers = await rpc('udayan_o_vouchers', { p_token: T() });
     if (t === 'settings') O.settings = await rpc('udayan_o_settings', { p_token: T() });
@@ -225,19 +225,61 @@ function studentsView() {
   if (!d) return loading();
   const k = d.kpi;
   const maxW = Math.max(1, ...d.weekly.map((w) => w.count)), maxC = Math.max(1, ...d.by_class.map((c) => c.count));
-  const list = d.students.filter((s) => (O.filter === 'all' || s.status === O.filter) && (!O.q || (s.name + s.phone).toLowerCase().includes(O.q.toLowerCase())));
+  const list = [...d.students].sort((a, b) => new Date(b.joined) - new Date(a.joined)).filter((s) => (O.filter === 'all' || s.status === O.filter) && (!O.q || (s.name + s.phone).toLowerCase().includes(O.q.toLowerCase())));
   const filters = [['all', 'All', d.students.length], ['active', 'Active', d.students.filter((s) => s.status === 'active').length], ['slipping', 'Slipping', k.slipping], ['new', 'New', d.students.filter((s) => s.status === 'new').length]];
   const search = h('input', { class: 'input search', type: 'search', placeholder: 'Search name or number', value: O.q, 'aria-label': 'Search students' });
   search.oninput = () => { O.q = search.value; const pos = search.selectionStart; draw(true); const s = $('.input.search'); s?.focus(); s?.setSelectionRange(pos, pos); };
   return h('div', { class: 'stack lg' },
     d.students.length === 0 ? emptyState({ ic: 'users', title: 'No students yet', text: 'They appear here as they sign in. Want to see what a busy studio looks like? Load the sample data in Settings.', action: h('button', { class: 'btn ink', onClick: () => nav('settings') }, 'Open Settings') }) : null,
     h('div', { class: 'kpis' }, kpi('Students', k.students, 'users'), kpi('Active · 14 days', k.active, 'flame'), kpi('Slipping away', k.slipping, 'clock', 'not seen in 2+ weeks'), kpi('Classes this week', k.classes_week, 'check'), kpi('Coins in circulation', num(k.coins_issued - k.coins_redeemed), 'gift')),
+    newSignups(),
+    demandView(),
     h('div', { class: 'grid2' },
       h('section', { class: 'card pad' }, secHead('Attendance · last 8 weeks'), h('div', { class: 'bars' }, d.weekly.map((w, i) => h('div', { class: 'bcol' }, h('b', {}, w.count || ''), h('i', { class: i === d.weekly.length - 1 ? 'cur' : '', style: { height: Math.max(3, (w.count / maxW) * 100) + '%' } }), h('small', {}, w.week.split(' ')[0]))))),
       h('section', { class: 'card pad' }, secHead('By class · last 30 days'), h('div', { class: 'hbars' }, d.by_class.map((c) => h('div', { class: 'hrow' }, h('span', {}, c.name), h('div', { class: 'bar' }, h('i', { class: `k-${c.kind}`, style: { width: Math.max(c.count ? 4 : 0, (c.count / maxC) * 100) + '%' } })), h('b', {}, c.count)))))),
-    h('section', {}, secHead('Everyone', h('span', { class: 'muted' }, `${list.length} shown`)), search,
+    h('section', {}, h('div', { class: 'row between' }, h('div', { class: 'seg-top' }, [['students', `Students · ${d.students.length}`], ['contacts', `Show-night contacts · ${O.people?.prospects_total ?? 0}`]].map(([id, label]) => h('button', { class: O.seg === id ? 'on' : '', onClick: () => { O.seg = id; draw(true); } }, label)))),
+      O.seg === 'contacts' ? contactsList() : [h('div', { class: 'row between' }, h('h3', {}, 'Everyone'), h('span', { class: 'muted' }, `${list.length} shown · newest first`)), search,
       h('div', { class: 'chips filterrow' }, filters.map(([id, label, n]) => h('button', { class: `chip btn-chip ${O.filter === id ? 'on' : ''}`, onClick: () => { O.filter = id; draw(true); } }, label, h('b', {}, n)))),
-      list.length ? h('div', { class: 'card list' }, list.map(studentRow)) : h('p', { class: 'muted pad' }, 'No one matches.')));
+      list.length ? h('div', { class: 'card list' }, list.map(studentRow)) : h('p', { class: 'muted pad' }, 'No one matches.')]));
+}
+
+const KLAB = { art: 'Art', music: 'Music', dance: 'Dance' };
+function newSignups() {
+  const r = (O.people?.recent || []).filter((p) => !p.demo).slice(0, 6);
+  if (!r.length) return null;
+  return h('section', {}, secHead('New sign-ups', h('span', { class: 'muted' }, 'newest first')),
+    h('div', { class: 'card list' }, r.map((p) => h('div', { class: 'srow' }, h('i', { class: 'av', style: { '--h': hue(p.name) } }, initials(p.name)),
+      h('div', { class: 'grow newcard' }, h('b', {}, p.name, h('em', { class: 'demo-tag ok' }, 'new')), h('small', { class: 'muted' }, prettyPhone(p.phone)),
+        h('small', { class: 'muted' }, `${p.classes || 'No class picked'}${p.wants ? ' · interested in ' + p.wants.split(', ').map((k) => KLAB[k] || k).join(', ') : ''} · ${ago(p.at)}`)),
+      h('a', { class: 'icon-btn wa', href: `https://wa.me/91${p.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${p.name}` }, icon('whatsapp', 18))))));
+}
+
+function demandView() {
+  const d = O.demand; if (!d) return null;
+  return h('section', { class: 'stack' },
+    secHead('What students want', h('button', { class: 'linkbtn', onClick: () => classSheet(null) }, icon('plus', 14), 'Add a class')),
+    d.sample ? h('div', { class: 'banner warn' }, icon('clock', 18), h('div', { class: 'grow' }, h('b', {}, 'This timetable is a sample.'), h('small', {}, ' Edit, add or remove classes below so students see your real schedule.'))) : null,
+    h('div', { class: 'demand-grid' }, d.kinds.map((k) => {
+      const gap = k.interested > 0 && k.classes === 0;
+      const cls = d.classes.filter((c) => c.kind === k.kind);
+      return h('div', { class: `dcard ${gap ? 'gap' : ''}` },
+        h('div', { class: 'dhead' }, h('div', { class: `ticket-ic k-${k.kind}` }, icon(KIND[k.kind] || 'brush', 18)), h('b', {}, KLAB[k.kind]), h('div', { class: 'grow' }), h('span', { class: 'dnum' }, k.interested)),
+        h('p', { class: 'dsub' }, `${k.interested === 1 ? 'student' : 'students'} interested · ${k.classes} ${k.classes === 1 ? 'class' : 'classes'} · ${k.sessions_week} sessions/week`),
+        gap ? h('span', { class: 'dtag' }, `${k.interested} want ${KLAB[k.kind]} — none scheduled`) : k.interested ? h('span', { class: 'dtag ok' }, 'Scheduled') : h('span', { class: 'dtag ok' }, 'No interest yet'),
+        cls.map((c) => h('div', { class: 'dclass' }, h('div', {}, h('b', {}, c.name), h('br'), h('small', {}, `${fmtDays(c.days)} · ${fmtRange(c.starts, c.ends)} · ${c.enrolled} enrolled`)),
+          h('button', { class: 'icon-btn', 'aria-label': `Edit ${c.name}`, onClick: () => classSheet(c) }, icon('edit', 16)))),
+        gap ? h('button', { class: 'btn primary sm', onClick: () => classSheet({ name: '', kind: k.kind, days: [], starts: '17:00', ends: '18:00' }, true) }, icon('plus', 16), `Add a ${KLAB[k.kind]} class`) : null);
+    })),
+    d.undecided ? h('p', { class: 'fine' }, `${d.undecided} ${d.undecided === 1 ? 'student hasn’t' : 'students haven’t'} picked any class or interest yet.`) : null);
+}
+
+function contactsList() {
+  const rows = O.people?.prospects || [];
+  return rows.length ? h('div', { class: 'card list' }, rows.map((p) => h('div', { class: 'srow' }, h('i', { class: 'av', style: { '--h': hue(p.name) } }, initials(p.name)),
+    h('div', { class: 'grow' }, h('b', {}, p.name, h('em', { class: 'demo-tag' }, p.demo ? 'sample' : 'show night')), h('small', { class: 'muted' }, p.demo ? '+91 ••••• •••••' : prettyPhone(p.phone)),
+      h('small', { class: 'muted' }, `${p.artist ? 'via ' + p.artist : 'walk-in link'}${p.result ? ' · ' + p.result : ''} · ${ago(p.at)}`)),
+    p.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${p.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${p.name}` }, icon('whatsapp', 18)))))
+    : h('p', { class: 'muted pad' }, 'No show-night contacts yet. People who scan a QR and leave their number appear here until they become students.');
 }
 
 function studentRow(s) {
@@ -398,6 +440,8 @@ function settingsView() {
     null);
 }
 
+async function afterClass() { O.settings = null; O.att = null; await load(O.tab === 'students' ? 'students' : 'settings'); }
+
 function classSheet(c) {
   const name = h('input', { class: 'input', value: c?.name || '', placeholder: 'e.g. Watercolour for beginners', maxlength: 60 });
   let kind = c?.kind || 'art'; const days = new Set(c?.days || []);
@@ -405,13 +449,13 @@ function classSheet(c) {
   const kb = ['art', 'music', 'dance'].map((k) => h('button', { type: 'button', class: `seg ${k === kind ? 'on' : ''}`, onClick: () => { kind = k; kb.forEach((b, i) => b.classList.toggle('on', ['art', 'music', 'dance'][i] === k)); } }, k[0].toUpperCase() + k.slice(1)));
   const db = [1, 2, 3, 4, 5, 6, 0].map((d) => h('button', { type: 'button', class: `daychip ${days.has(d) ? 'on' : ''}`, 'aria-pressed': days.has(d), onClick: (e) => { days.has(d) ? days.delete(d) : days.add(d); e.currentTarget.classList.toggle('on'); } }, DAY[d]));
   const err = h('p', { class: 'form-err' });
-  const save = h('button', { class: 'btn primary block lg' }, c ? 'Save changes' : 'Add class');
+  const save = h('button', { class: 'btn primary block lg' }, c?.id ? 'Save changes' : 'Add class');
   const body = h('div', { class: 'stack' }, h('label', { class: 'field' }, h('span', {}, 'Class name'), name), h('div', { class: 'field' }, h('span', {}, 'Type'), h('div', { class: 'segs' }, kb)),
     h('div', { class: 'field' }, h('span', {}, 'Days'), h('div', { class: 'chips' }, db)), h('div', { class: 'two' }, h('label', { class: 'field' }, h('span', {}, 'Starts'), st), h('label', { class: 'field' }, h('span', {}, 'Ends'), en)), err, save,
-    c ? h('button', { class: 'btn danger-ghost block', onClick: async () => { if (await confirmSheet({ title: `Remove “${c.name}”?`, sub: 'It disappears from students’ screens. Past attendance is kept.', confirm: 'Remove', danger: true })) { await rpc('udayan_o_class_remove', { p_token: T(), p_id: c.id }); close(); toast('Class removed'); O.settings = null; await load('settings'); } } }, 'Remove this class') : null);
-  const close = sheet({ title: c ? 'Edit class' : 'Add a class', wide: true, body });
+    c?.id ? h('button', { class: 'btn danger-ghost block', onClick: async () => { if (await confirmSheet({ title: `Remove “${c.name}”?`, sub: 'It disappears from students’ screens. Past attendance is kept.', confirm: 'Remove', danger: true })) { await rpc('udayan_o_class_remove', { p_token: T(), p_id: c.id }); close(); toast('Class removed'); await afterClass(); } } }, 'Remove this class') : null);
+  const close = sheet({ title: c?.id ? 'Edit class' : 'Add a class', wide: true, body });
   save.onclick = async () => {
     err.textContent = ''; save.disabled = true;
-    try { const r = await rpc('udayan_o_class_save', { p_token: T(), p_id: c?.id ?? null, p_name: name.value, p_kind: kind, p_days: [...days], p_start: st.value, p_end: en.value }); if (!r.ok) { err.textContent = r.message; save.disabled = false; return; } close(); toast('Saved', 'win'); O.settings = null; await load('settings'); } catch (e) { err.textContent = e.message; save.disabled = false; }
+    try { const r = await rpc('udayan_o_class_save', { p_token: T(), p_id: c?.id ?? null, p_name: name.value, p_kind: kind, p_days: [...days], p_start: st.value, p_end: en.value }); if (!r.ok) { err.textContent = r.message; save.disabled = false; return; } close(); toast('Saved', 'win'); await afterClass(); } catch (e) { err.textContent = e.message; save.disabled = false; }
   };
 }

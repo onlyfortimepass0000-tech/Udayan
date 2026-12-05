@@ -359,3 +359,15 @@ body[data-mode=owner] { background: #F3EDE1; }
   .contacts-col { position: sticky; top: 16px; max-height: calc(100vh - 48px); overflow-y: auto; padding-right: 4px; }
 }
 .head-row .btn { white-space: nowrap; } .head-row > .row { flex-wrap: wrap; } @media (max-width: 560px) { .head-row > .row .btn { flex: 1 1 150px; } }
+
+/* ── interest cards, owner demand ── */
+.pick.wish { grid-column: 1 / -1; border-style: dashed; background: transparent; } .pick-grid:has(.pick.wish) { grid-template-columns: 1fr; }
+.pick.wish.on { border-style: solid; }
+.demand-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.dcard { padding: 16px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.dcard .dhead { display: flex; align-items: center; gap: 10px; } .dcard .dnum { font: 600 30px var(--display); line-height: 1; } .dcard .dsub { font-size: 12.5px; color: var(--mute); }
+.dcard.gap { border-color: rgba(229, 56, 46, .45); background: linear-gradient(180deg, rgba(255, 181, 46, .12), var(--card)); }
+.dtag { align-self: flex-start; font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px; background: rgba(229, 56, 46, .12); color: #B5251B; } .dtag.ok { background: rgba(60, 160, 100, .14); color: #1F7A46; }
+.dclass { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13.5px; } .dclass small { color: var(--mute); }
+.newcard { display: flex; flex-direction: column; gap: 4px; }
+.seg-top { display: flex; gap: 6px; padding: 5px; border-radius: 16px; background: rgba(23, 18, 14, .06); width: fit-content; } .seg-top button { padding: 9px 16px; border-radius: 12px; font-weight: 650; font-size: 14px; color: var(--mute); } .seg-top button.on { background: var(--ink); color: #fff; }
