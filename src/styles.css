@@ -371,3 +371,4 @@ body[data-mode=owner] { background: #F3EDE1; }
 .dclass { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13.5px; } .dclass small { color: var(--mute); }
 .newcard { display: flex; flex-direction: column; gap: 4px; }
 .seg-top { display: flex; gap: 6px; padding: 5px; border-radius: 16px; background: rgba(23, 18, 14, .06); width: fit-content; } .seg-top button { padding: 9px 16px; border-radius: 12px; font-weight: 650; font-size: 14px; color: var(--mute); } .seg-top button.on { background: var(--ink); color: #fff; }
+.istrip .hrow{grid-template-columns:70px 1fr auto}.istrip .hrow b{white-space:nowrap;text-align:right}
