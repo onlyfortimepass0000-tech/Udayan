@@ -95,6 +95,7 @@ async function classStep(nm, ph) {
       const r = await rpc('udayan_student_login', { p_phone: ph, p_name: nm, p_class_ids: picker.selected() });
       if (!r.ok) { toast(r.message); btn.disabled = false; return; }
       student.set(r.token); remember.set({ name: nm, phone: ph });
+      try { await rpc('udayan_set_interests', { p_token: r.token, p_kinds: picker.kinds() }); } catch { /* non-blocking */ }
       await reloadMe(); welcome(r.name);
     } catch (e) { toast(e.message); btn.disabled = false; }
   };
@@ -102,22 +103,27 @@ async function classStep(nm, ph) {
     h('button', { class: 'linkback', onClick: loginView }, icon('back', 18), 'Back'),
     h('p', { class: 'eyebrow' }, 'Step 2 of 2'),
     h('h1', { class: 'display sm' }, `Hi ${nm.split(' ')[0]}! Which classes do you attend?`),
-    h('p', { class: 'lede dark' }, 'We’ll show your attendance button only for these. You can change this any time.'),
+    h('p', { class: 'lede' }, 'We’ll show your attendance button only for these. Interested in something that isn’t scheduled yet? Tap it — we plan new classes from this.'),
     picker.el,
     h('div', { class: 'sticky-cta' }, btn, h('button', { class: 'linkbtn', onClick: () => { picker.clear(); btn.click(); } }, 'Skip for now'))));
 }
 
-function classPicker(classes, selected) {
-  const sel = new Set(selected);
-  const groups = ['art', 'music', 'dance'].map((k) => ({ k, items: classes.filter((c) => c.kind === k) })).filter((g) => g.items.length);
+function classPicker(classes, selected, wished = []) {
+  const sel = new Set(selected), wish = new Set(wished);
+  const groups = ['art', 'music', 'dance'].map((k) => ({ k, items: classes.filter((c) => c.kind === k) }));
   const el = h('div', { class: 'picker' }, groups.map((g) => h('section', {},
     h('h4', { class: 'pick-h' }, icon(KIND[g.k].ic, 16), KIND[g.k].label),
-    h('div', { class: 'pick-grid' }, g.items.map((c) => {
+    g.items.length ? h('div', { class: 'pick-grid' }, g.items.map((c) => {
       const b = h('button', { type: 'button', class: `pick ${sel.has(c.id) ? 'on' : ''}`, 'aria-pressed': sel.has(c.id), onClick: () => { sel.has(c.id) ? sel.delete(c.id) : sel.add(c.id); b.classList.toggle('on'); b.setAttribute('aria-pressed', sel.has(c.id)); haptic(8); } },
         h('span', { class: 'pick-name' }, c.name), h('span', { class: 'pick-time' }, `${fmtDays(c.days)} · ${fmtTime(c.starts)}`), h('i', { class: 'pick-tick' }, icon('check', 14)));
       return b;
-    })))));
-  return { el, selected: () => [...sel], clear: () => sel.clear() };
+    })) : (() => {
+      const b = h('button', { type: 'button', class: `pick wish ${wish.has(g.k) ? 'on' : ''}`, 'aria-pressed': wish.has(g.k), onClick: () => { wish.has(g.k) ? wish.delete(g.k) : wish.add(g.k); b.classList.toggle('on'); b.setAttribute('aria-pressed', wish.has(g.k)); haptic(8); } },
+        h('span', { class: 'pick-name' }, `${KIND[g.k].label} — no class scheduled yet`), h('span', { class: 'pick-time' }, 'Tap if you’d like one. We’ll tell you when it starts.'), h('i', { class: 'pick-tick' }, icon('check', 14)));
+      return b;
+    })())));
+  const kinds = () => [...new Set([...classes.filter((c) => sel.has(c.id)).map((c) => c.kind), ...wish])];
+  return { el, selected: () => [...sel], kinds, clear: () => { sel.clear(); wish.clear(); } };
 }
 
 function welcome(name) {
@@ -286,12 +292,14 @@ function ledgerRow(r) {
 
 async function pickClasses() {
   const info = await rpc('udayan_public_info');
-  const picker = classPicker(info.classes, S.me.classes.map((c) => c.id));
+  let mine = { kinds: [] }; try { mine = await rpc('udayan_my_interests', { p_token: student.token }); } catch { /* ignore */ }
+  const activeKinds = new Set(info.classes.map((c) => c.kind));
+  const picker = classPicker(info.classes, S.me.classes.map((c) => c.id), mine.kinds.filter((k) => !activeKinds.has(k)));
   const save = h('button', { class: 'btn primary block lg' }, 'Save my classes');
-  const close = sheet({ title: 'My classes', sub: 'Your attendance button shows up for these.', body: h('div', { class: 'stack' }, picker.el, save), wide: true });
+  const close = sheet({ title: 'My classes', sub: 'Your attendance button shows up for these. Tap anything not scheduled yet to tell us you’re interested.', body: h('div', { class: 'stack' }, picker.el, save), wide: true });
   save.onclick = async () => {
     save.disabled = true;
-    try { await rpc('udayan_update_classes', { p_token: student.token, p_class_ids: picker.selected() }); await reloadMe(); close(); draw(); toast('Classes updated'); } catch (e) { toast(e.message); save.disabled = false; }
+    try { await rpc('udayan_update_classes', { p_token: student.token, p_class_ids: picker.selected() }); await rpc('udayan_set_interests', { p_token: student.token, p_kinds: picker.kinds() }); await reloadMe(); close(); draw(); toast('Classes updated'); } catch (e) { toast(e.message); save.disabled = false; }
   };
 }
 
