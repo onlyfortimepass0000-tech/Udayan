@@ -3,8 +3,9 @@ import { rpc, student } from './api.js';
 import { h, mount, icon, toast, confetti, haptic, fromSvg, coin } from './ui.js';
 import { QUIZZES, score } from './quiz.js';
 import { scene } from './art.js';
+import { shareAchievement } from './sharecard.js';
 
-export function playQuiz(kind, onDone) {
+export function playQuiz(kind, onDone, firstName = '') {
   const quiz = QUIZZES[kind];
   const back = h('div', { class: 'game-overlay' });
   document.body.appendChild(back);
@@ -74,8 +75,9 @@ export function playQuiz(kind, onDone) {
         h('div', { class: 'rc-traits' }, r.traits.map((t) => h('span', {}, t)))),
       banner,
       h('div', { class: 'row gap rise', style: { '--d': '160ms' } },
-        h('button', { class: 'btn glass grow', onClick: () => { st.step = 'q'; st.i = 0; st.answers = []; st.res = null; draw(); } }, 'Play again'),
-        h('button', { class: 'btn primary grow', onClick: close }, 'Done')));
+        h('button', { class: 'btn glass grow', onClick: () => shareAchievement({ r, noun: quiz.noun, first: firstName || 'My', link: `${location.origin}/#/show` }) }, icon('share', 18), 'Share achievement'),
+        h('button', { class: 'btn primary grow', onClick: close }, 'Done')),
+      h('button', { class: 'linkbtn light center', onClick: () => { st.step = 'q'; st.i = 0; st.answers = []; st.res = null; draw(); } }, 'Play again'));
   };
 
   draw();
