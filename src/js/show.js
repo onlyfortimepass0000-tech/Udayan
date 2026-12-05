@@ -3,6 +3,7 @@ import { rpc } from './api.js';
 import { h, mount, icon, toast, confetti, haptic, fromSvg, coin } from './ui.js';
 import { QUIZZES, score } from './quiz.js';
 import { scene } from './art.js';
+import { shareAchievement } from './sharecard.js';
 
 export async function renderShow(root, route) {
   const code = (route.parts[1] || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
@@ -102,12 +103,8 @@ export async function renderShow(root, route) {
     const r = quiz.results[who.key] || Object.values(quiz.results)[0];
     const first = who.name.split(' ')[0];
     const wa = info.whatsapp ? `https://wa.me/${info.whatsapp}?text=${encodeURIComponent(`Hi Udayan! I'm ${who.name}.${info.found ? ` I came to ${info.artist}'s show.` : ''} The quiz said I'm "${r.name}" — I'd love to book ${r.cta}.`)}` : null;
-    const shareText = `I just found out I'm “${r.name}” at Udayan. What's your ${quiz.noun} type?`;
     const link = `${location.origin}/#/show`;
-    const share = async () => {
-      if (navigator.share) { try { await navigator.share({ title: 'Find the artist within you', text: shareText, url: link }); } catch { /* cancelled */ } }
-      else { try { await navigator.clipboard.writeText(`${shareText} ${link}`); toast('Link copied — paste it anywhere'); } catch { toast(link); } }
-    };
+    const share = () => shareAchievement({ r, noun: quiz.noun, first, link });
     return h('main', { class: 'show-main result' },
       h('article', { class: 'result-card rise', style: { '--g1': r.grad[0], '--g2': r.grad[1] } },
         h('div', { class: 'rc-top' }, h('span', {}, `Your ${quiz.noun} type`), h('img', { src: '/assets/logo-light.png', alt: '', height: 22, style: { height: '22px', width: 'auto' } })),
@@ -125,7 +122,7 @@ export async function renderShow(root, route) {
         h('div', { class: 'grow' }, h('p', { class: 'eyebrow light' }, 'Your match at Udayan'), h('h4', {}, r.match), h('p', { class: 'muted-l' }, 'Try a class free — no commitment.')),
         wa && h('a', { class: 'btn primary sm', href: wa, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 16), 'Book trial')),
       h('div', { class: 'row gap rise', style: { '--d': '260ms' } },
-        h('button', { class: 'btn glass grow', onClick: share }, icon('share', 18), 'Share my card'),
+        h('button', { class: 'btn glass grow', onClick: share }, icon('share', 18), 'Share my achievement'),
         info.instagram && h('a', { class: 'btn glass grow', href: `https://instagram.com/${info.instagram}`, target: '_blank', rel: 'noopener noreferrer' }, icon('instagram', 18), 'Follow us')),
       h('button', { class: 'linkbtn light center', onClick: () => { try { localStorage.removeItem(store); } catch { /* ignore */ } st.who = null; st.step = 'intro'; st.answers = []; draw(); } }, 'Not you? Play again'),
       h('p', { class: 'fine dark center' }, 'Udayan Art & Music Avenue · Solus, Hiranandani Estate, Thane West'));

@@ -379,7 +379,7 @@ function playView() {
     h('div', { class: 'page-head' }, h('h1', { class: 'display sm' }, 'Play & ', h('em', {}, 'discover')), h('p', { class: 'muted' }, `Find the artist within you. Your first play of each game earns +${reward} coins.`)),
     h('div', { class: 'stack' }, GAMES.map((gm) => {
       const s = q(gm.kind); const res = s?.latest ? QUIZZES[gm.kind].results[s.latest] : null;
-      return h('button', { class: 'game-card', style: { '--g1': gm.g[0], '--g2': gm.g[1] }, onClick: () => playQuiz(gm.kind, async (r) => { if (r?.ok) { S.games = null; S.history = null; await reloadMe(); } draw(); }) },
+      return h('button', { class: 'game-card', style: { '--g1': gm.g[0], '--g2': gm.g[1] }, onClick: () => playQuiz(gm.kind, async (r) => { if (r?.ok) { S.games = null; S.history = null; await reloadMe(); } draw(); }, (S.me.student.name || '').split(' ')[0]) },
         h('div', { class: 'game-ic' }, icon(gm.ic, 28)),
         h('div', { class: 'grow' }, h('h4', {}, gm.title), h('p', {}, res ? `You’re “${res.name}” · played ${s.plays}×` : gm.sub)),
         s?.plays ? h('span', { class: 'game-go' }, 'Replay') : h('span', { class: 'game-go win' }, '+' + reward, coin(16)));
