@@ -22,7 +22,7 @@ export async function renderOwner(el, route) {
   const onUnauth = () => { owner.clear(); if (alive) loginView(); };
   window.addEventListener('ud:unauthorized', onUnauth);
   if (!owner.token) loginView(); else { draw(); load(O.tab); }
-  timer = setInterval(() => { if (!document.hidden && O.tab === 'today' && !document.querySelector('.sheet-back') && O.att && !O.day) load('today', true); }, 30000);
+  timer = setInterval(() => { if (document.hidden || document.querySelector('.sheet-back') || document.activeElement?.tagName === 'INPUT') return; if (O.tab === 'today' && O.att && !O.day) load('today', true); else if (O.tab === 'students' && O.students) load('students', true); }, 20000);
   return () => { alive = false; clearInterval(timer); window.removeEventListener('ud:unauthorized', onUnauth); };
 }
 
@@ -232,6 +232,7 @@ function studentsView() {
   return h('div', { class: 'stack lg' },
     d.students.length === 0 ? emptyState({ ic: 'users', title: 'No students yet', text: 'They appear here as they sign in. Want to see what a busy studio looks like? Load the sample data in Settings.', action: h('button', { class: 'btn ink', onClick: () => nav('settings') }, 'Open Settings') }) : null,
     h('div', { class: 'kpis' }, kpi('Students', k.students, 'users'), kpi('Active · 14 days', k.active, 'flame'), kpi('Slipping away', k.slipping, 'clock', 'not seen in 2+ weeks'), kpi('Classes this week', k.classes_week, 'check'), kpi('Coins in circulation', num(k.coins_issued - k.coins_redeemed), 'gift')),
+    interestStrip(),
     newSignups(),
     demandView(),
     h('div', { class: 'grid2' },
@@ -252,6 +253,16 @@ function newSignups() {
       h('div', { class: 'grow newcard' }, h('b', {}, p.name, h('em', { class: 'demo-tag ok' }, 'new')), h('small', { class: 'muted' }, prettyPhone(p.phone)),
         h('small', { class: 'muted' }, `${p.classes || 'No class picked'}${p.wants ? ' · interested in ' + p.wants.split(', ').map((k) => KLAB[k] || k).join(', ') : ''} · ${ago(p.at)}`)),
       h('a', { class: 'icon-btn wa', href: `https://wa.me/91${p.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${p.name}` }, icon('whatsapp', 18))))));
+}
+
+function interestStrip() {
+  const d = O.demand; if (!d || !d.kinds) return null;
+  const tot = Math.max(1, d.students), top = Math.max(1, ...d.kinds.map((k) => k.interested));
+  const enr = (kind) => d.classes.filter((c) => c.kind === kind).reduce((a, c) => a + c.enrolled, 0);
+  return h('section', { class: 'card pad istrip' }, secHead('Enrolment interest', h('span', { class: 'muted' }, `${d.students} ${d.students === 1 ? 'student' : 'students'}`)),
+    h('div', { class: 'hbars' }, d.kinds.map((k) => h('div', { class: 'hrow' }, h('span', {}, KLAB[k.kind]), h('div', { class: 'bar' }, h('i', { class: `k-${k.kind}`, style: { width: Math.max(k.interested ? 4 : 0, (k.interested / top) * 100) + '%' } })),
+      h('b', {}, `${k.interested} · ${Math.round((k.interested / tot) * 100)}%`)))),
+    h('p', { class: 'fine' }, d.kinds.map((k) => `${KLAB[k.kind]}: ${enr(k.kind)} enrolled in ${k.classes} ${k.classes === 1 ? 'class' : 'classes'}`).join('  ·  ')));
 }
 
 function demandView() {
