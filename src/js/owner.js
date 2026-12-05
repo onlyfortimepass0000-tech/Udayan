@@ -146,7 +146,7 @@ function tasksView() {
   const t = O.tasks;
   if (!t) return loading();
   return h('div', { class: 'stack lg' },
-    h('div', { class: 'row between' }, h('p', { class: 'muted grow' }, 'These are the tasks students see on their Earn tab.'), h('button', { class: 'btn primary', onClick: addTaskSheet }, icon('plus', 18), 'Add task')),
+    h('div', { class: 'head-row' }, h('p', { class: 'muted' }, 'These are the tasks students see on their Earn tab.'), h('button', { class: 'btn primary', onClick: addTaskSheet }, icon('plus', 18), 'Add task')),
     followCard(t),
     t.claims.length ? h('section', {}, secHead('Waiting for your OK', h('span', { class: 'status wait' }, t.claims.length)),
       h('div', { class: 'stack sm' }, t.claims.map((c) => h('div', { class: 'card pad claim' }, h('i', { class: 'av', style: { '--h': hue(c.student) } }, initials(c.student)),
@@ -255,13 +255,14 @@ function crowdView() {
   const t = c.totals;
   const shows = c.shows;
   return h('div', { class: 'stack lg' },
-    h('div', { class: 'row between' }, h('p', { class: 'muted grow' }, 'Every musician gets their own QR. Their crowd plays the game and leaves a name + number.'), h('div', { class: 'row gap' }, h('button', { class: 'btn ghost', onClick: () => qrSheet({ name: 'Udayan Art & Music Avenue', code: '' }, { title: 'The Udayan game' }) }, icon('qr', 18), 'Studio game QR'), h('button', { class: 'btn primary', onClick: newShowSheet }, icon('plus', 18), 'New show night'))),
+    h('div', { class: 'head-row' }, h('p', { class: 'muted' }, 'Every musician gets their own QR. Their crowd plays the game and leaves a name + number.'), h('div', { class: 'row gap' }, h('button', { class: 'btn ghost', onClick: () => qrSheet({ name: 'Udayan Art & Music Avenue', code: '' }, { title: 'The Udayan game' }) }, icon('qr', 18), 'Studio game QR'), h('button', { class: 'btn primary', onClick: newShowSheet }, icon('plus', 18), 'New show night'))),
     h('div', { class: 'kpis four' }, kpi('Contacts captured', t.contacts, 'users'), kpi('Show entries', t.entries, 'mic'), kpi('Already students', t.students_matched, 'check'), kpi('With consent', t.consented, 'lock')),
-    shows.length ? shows.map(showCard) : emptyState({ ic: 'mic', title: 'No show nights yet', text: 'Create one, add the musicians, print their QR codes — done.' }),
-    h('section', {}, secHead('All contacts'),
+    h('div', { class: 'crowd-grid' },
+    h('div', { class: 'stack lg' }, shows.length ? shows.map(showCard) : emptyState({ ic: 'mic', title: 'No show nights yet', text: 'Create one, add the musicians, print their QR codes — done.' })),
+    h('section', { class: 'contacts-col' }, secHead('All contacts'),
       (() => { const q = h('input', { class: 'input search', type: 'search', placeholder: 'Search name or number', value: O.leadQ, 'aria-label': 'Search contacts' }); q.onchange = async () => { O.leadQ = q.value; O.leads = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0 }); O.leadOffset = 0; draw(true); }; return q; })(),
       O.leads?.rows.length ? h('div', { class: 'card list' }, O.leads.rows.map(leadRow)) : h('p', { class: 'muted pad' }, 'No contacts yet.'),
-      O.leads && O.leads.rows.length < O.leads.total ? h('button', { class: 'btn ghost block', onClick: async () => { O.leadOffset += 40; const more = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: O.leadOffset }); O.leads.rows.push(...more.rows); draw(true); } }, `Show more (${O.leads.total - O.leads.rows.length} left)`) : null));
+      O.leads && O.leads.rows.length < O.leads.total ? h('button', { class: 'btn ghost block', onClick: async () => { O.leadOffset += 40; const more = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: O.leadOffset }); O.leads.rows.push(...more.rows); draw(true); } }, `Show more (${O.leads.total - O.leads.rows.length} left)`) : null)));
 }
 
 function showCard(s) {
