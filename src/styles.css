@@ -221,7 +221,7 @@ h3 { font-family: var(--display); font-weight: 600; font-size: 20px; letter-spac
 .welcome { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 8px 0 4px; } .welcome .btn { margin-top: 10px; } .welcome-coin { filter: drop-shadow(0 18px 24px rgba(255, 150, 20, .5)); animation: float 3.6s ease-in-out infinite; }
 .levelup-badge { width: 96px; height: 96px; border-radius: 32px; background: var(--grad); color: var(--ink); display: grid; place-items: center; box-shadow: 0 20px 40px -14px rgba(247, 121, 30, .7); animation: float 3.6s ease-in-out infinite; }
 .toast { position: fixed; left: 50%; bottom: calc(104px + var(--safe-b)); transform: translate(-50%, 20px); z-index: 120; max-width: min(92vw, 420px); padding: 13px 18px; border-radius: 16px; background: var(--ink); color: #FFF5E0; font-weight: 600; font-size: 14.5px; opacity: 0; pointer-events: none; transition: all .3s var(--ease); box-shadow: 0 18px 40px -14px rgba(0, 0, 0, .55); text-align: center; }
-.toast.show { opacity: 1; transform: translate(-50%, 0); } .toast.win { background: linear-gradient(135deg, #2c1d0f, #17120E); border: 1px solid rgba(255, 181, 46, .55); color: #FFD27A; } .toast.warn { background: #7d1f16; }
+.toast.on { opacity: 1; transform: translate(-50%, 0); } .toast.win { background: linear-gradient(135deg, #2c1d0f, #17120E); border: 1px solid rgba(255, 181, 46, .55); color: #FFD27A; } .toast.warn { background: #7d1f16; }
 body[data-mode=owner] .toast { bottom: 90px; } body.night .toast { bottom: 40px; }
 .confetti { position: fixed; inset: 0; z-index: 95; pointer-events: none; overflow: hidden; } .confetti i { position: absolute; display: block; }
 .coin.fly { filter: drop-shadow(0 4px 6px rgba(150, 80, 0, .4)); }
@@ -399,3 +399,6 @@ body[data-mode=admin] { background: #F3EDE1; }
 .owner-links { display: flex; justify-content: center; gap: 22px; flex-wrap: wrap; } .owner-links .owner-link { margin-top: 22px; }
 
 .adm-modes { margin-bottom: 4px; } .adm-modes .chip b { margin-left: 6px; opacity: .7; } .adm-class { display: flex; flex-direction: column; gap: 8px; } .adm-class-h { display: flex; align-items: baseline; gap: 8px; padding: 6px 4px 0; flex-wrap: wrap; } .adm-class-h .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gold, #c9a24b); align-self: center; }
+
+.sec-head { flex-wrap: wrap; row-gap: 4px; } .sec-head h3 { white-space: nowrap; } .sec-head .muted { font-size: 13px; text-align: right; }
+.banner .grow { line-height: 1.4; } .banner small { font-size: inherit; display: inline; }

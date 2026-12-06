@@ -289,7 +289,7 @@ function demandView() {
       const cls = d.classes.filter((c) => c.kind === k.kind);
       return h('div', { class: `dcard ${gap ? 'gap' : ''}` },
         h('div', { class: 'dhead' }, h('div', { class: `ticket-ic k-${k.kind}` }, icon(KIND[k.kind] || 'brush', 18)), h('b', {}, KLAB[k.kind]), h('div', { class: 'grow' }), h('span', { class: 'dnum' }, k.interested)),
-        h('p', { class: 'dsub' }, `${k.interested === 1 ? 'student' : 'students'} interested · ${k.classes} ${k.classes === 1 ? 'class' : 'classes'} · ${k.sessions_week} sessions/week`),
+        h('p', { class: 'dsub' }, `${k.interested === 1 ? 'student' : 'students'} interested · ${k.classes} ${k.classes === 1 ? 'class' : 'classes'} · ${k.sessions_week} ${k.sessions_week === 1 ? 'session' : 'sessions'}/week`),
         gap ? h('span', { class: 'dtag' }, `${k.interested} want ${KLAB[k.kind]} — none scheduled`) : k.interested ? h('span', { class: 'dtag ok' }, 'Scheduled') : h('span', { class: 'dtag ok' }, 'No interest yet'),
         cls.map((c) => h('div', { class: 'dclass' }, h('div', {}, h('b', {}, c.name), h('br'), h('small', {}, `${fmtDays(c.days)} · ${fmtRange(c.starts, c.ends)} · ${c.enrolled} enrolled`)),
           h('button', { class: 'icon-btn', 'aria-label': `Edit ${c.name}`, onClick: () => classSheet(c) }, icon('edit', 16)))),
