@@ -5,9 +5,32 @@ import { QUIZZES, score } from './quiz.js';
 import { scene } from './art.js';
 import { shareAchievement } from './sharecard.js';
 
+
+// Check-in must never lose a guest: retry transient failures, and if the venue wifi stays down keep the entry on the phone and send it later.
+const QKEY = 'ud.capq';
+const transient = (e) => e && (e.code === 'OFFLINE' || e.code === 'ERROR' || /Request failed \((5\d\d|429)\)|fetch|network/i.test(e.message || ''));
+const readQ = () => { try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch { return []; } };
+const writeQ = (q) => { try { localStorage.setItem(QKEY, JSON.stringify(q.slice(-20))); } catch { /* private mode */ } };
+export async function flushCaptureQueue() {
+  const q = readQ(); if (!q.length) return;
+  const left = [];
+  for (const params of q) { try { const r = await rpc('udayan_capture', params); if (!r.ok && !/BAD_/.test(r.error || '')) left.push(params); } catch (e) { if (transient(e)) left.push(params); } }
+  writeQ(left);
+}
+async function captureSafe(params) {
+  let last;
+  for (let i = 0; i < 3; i++) {
+    try { return await rpc('udayan_capture', params); } catch (e) { last = e; if (!transient(e)) throw e; await new Promise((r) => setTimeout(r, 400 * (i + 1))); }
+  }
+  if (transient(last)) { writeQ([...readQ(), params]); return { ok: true, queued: true, already: false }; }
+  throw last;
+}
+window.addEventListener('online', () => { flushCaptureQueue(); });
+
 export async function renderShow(root, route) {
   const code = (route.parts[1] || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
   mount(root, h('div', { class: 'show boot' }, h('div', { class: 'stage-lights' }), h('div', { class: 'boot-mark' }, h('img', { src: '/assets/logo-light.png', alt: 'Udayan', height: 46, style: { height: '46px' } }))));
+  flushCaptureQueue();
   let info = { found: false, kind: 'music', instagram: '', whatsapp: '' };
   try { info = await rpc('udayan_show_info', { p_code: code }); } catch { /* still playable */ }
   const kind = info.kind === 'art' ? 'art' : 'music';
@@ -41,7 +64,7 @@ export async function renderShow(root, route) {
       if (!/^[6-9]\d{9}$/.test(ph)) { err.textContent = 'Enter a valid 10-digit mobile number.'; return phone.focus(); }
       btn.disabled = true; btn.classList.add('busy');
       try {
-        const res = await rpc('udayan_capture', { p_code: code || null, p_name: nm, p_phone: ph, p_answers: null, p_result: null, p_consent: true });
+        const res = await captureSafe({ p_code: code || null, p_name: nm, p_phone: ph, p_answers: null, p_result: null, p_consent: true });
         if (!res.ok) { err.textContent = res.message || 'Something is off — try again.'; btn.disabled = false; btn.classList.remove('busy'); return; }
         st.who = { name: nm, phone: ph, key: null, already: res.already };
         try { localStorage.setItem(store, JSON.stringify(st.who)); } catch { /* private mode */ }
@@ -115,7 +138,7 @@ export async function renderShow(root, route) {
       if (!/^[6-9]\d{9}$/.test(ph)) { err.textContent = 'Enter a valid 10-digit mobile number.'; return phone.focus(); }
       btn.disabled = true; btn.classList.add('busy');
       try {
-        const res = await rpc('udayan_capture', { p_code: code || null, p_name: nm, p_phone: ph, p_answers: { picks: st.answers }, p_result: score(kind, st.answers).key, p_consent: true });
+        const res = await captureSafe({ p_code: code || null, p_name: nm, p_phone: ph, p_answers: { picks: st.answers }, p_result: score(kind, st.answers).key, p_consent: true });
         if (!res.ok) { err.textContent = res.message || 'Something is off — try again.'; btn.disabled = false; btn.classList.remove('busy'); return; }
         st.who = { name: nm, phone: ph, key: score(kind, st.answers).key, already: res.already };
         try { localStorage.setItem(store, JSON.stringify(st.who)); } catch { /* private mode */ }
