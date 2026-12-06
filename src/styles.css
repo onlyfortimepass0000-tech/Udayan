@@ -395,3 +395,5 @@ body[data-mode=admin] { background: #F3EDE1; }
 .show.k-music .rc-ic { animation: musicpulse 1.1s ease-in-out infinite; } @keyframes musicpulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .show.k-dance .opt, .show.k-dance .rc-ic, .show.k-art .rc-ic, .show.k-music .rc-ic { animation: none; } }
 .stars { color: #f2a30f; letter-spacing: 1px; font-size: 13px; } .stars i { color: rgba(23,18,14,.18); font-style: normal; } .fbline { display: block; margin-top: 2px; } hr.hair { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+
+.owner-links { display: flex; justify-content: center; gap: 22px; flex-wrap: wrap; } .owner-links .owner-link { margin-top: 22px; }
