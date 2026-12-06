@@ -35,11 +35,11 @@ export async function renderStudent(el, route) {
 async function boot() {
   mount(root, h('div', { class: 'app boot' }, h('div', { class: 'boot-mark' }, brandMark(44))));
   try {
-    S.me = await rpc('udayan_me', { p_token: student.token });
-    await loadAtt(); S.sig = sigOf(S.me);
-    const terms = await rpc('udayan_terms_status', { p_token: student.token });
+    const [me, , terms] = await Promise.all([rpc('udayan_me', { p_token: student.token }), loadAtt(), rpc('udayan_terms_status', { p_token: student.token })]);
+    S.me = me; S.sig = sigOf(S.me);
     if (!terms.accepted) await termsGate(terms.text);
     draw();
+    loadClasses(); loadGames(); // warm the Classes and Play tabs so they open instantly
     clearInterval(poll);
     poll = setInterval(refreshQuiet, 30000);
     setTimeout(checkFeedback, 1500);
@@ -92,7 +92,7 @@ async function refreshQuiet() {
   try { const me = await rpc('udayan_me', { p_token: student.token }); await loadAtt(); const s = sigOf(me); if (s !== S.sig) { S.me = me; S.sig = s; draw(); } } catch { /* ignore */ }
   checkFeedback();
 }
-async function reloadMe() { S.me = await rpc('udayan_me', { p_token: student.token }); await loadAtt(); S.sig = sigOf(S.me); }
+async function reloadMe() { const [me] = await Promise.all([rpc('udayan_me', { p_token: student.token }), loadAtt()]); S.me = me; S.sig = sigOf(S.me); }
 
 // ═════════════════════════ login ═════════════════════════
 function loginView() {
@@ -278,7 +278,7 @@ async function markAttendance(c, btn) {
     const r = await rpc('udayan_mark_attendance', { p_token: student.token, p_class_id: c.id });
     if (!r.ok) { toast(r.message, 'warn'); await reloadMe(); draw(); return; }
     haptic([18, 40, 18]);
-    if (r.pending) { await reloadMe(); draw(); toast(r.message, 'win'); return; }
+    if (r.pending) { toast(r.message, 'win'); await reloadMe(); draw(); return; }
     flyCoins(btn, $('#balance-pill'), 7);
     confetti(btn, 30);
     await reloadMe();
@@ -373,17 +373,34 @@ function classState(c) {
   return { live: false, label: fmtDays(c.days), rank: 2 };
 }
 async function toggleClass(c, joined, btn) {
+  if (btn.disabled) return;
   btn.disabled = true;
+  // instant feedback: flip the class and its interest on screen, then confirm with the server in one call
+  const before = { classes: S.me.classes, kinds: S.mine?.kinds || [] };
+  const kinds = new Set(before.kinds);
+  if (joined) {
+    S.me.classes = S.me.classes.filter((x) => x.id !== c.id);
+    if (!S.me.classes.some((x) => x.kind === c.kind)) kinds.delete(c.kind);
+  } else {
+    S.me.classes = [...S.me.classes, { id: c.id, name: c.name, kind: c.kind, days: c.days, status: { state: 'none', scheduled: false, starts: c.starts, ends: c.ends }, marked: false }];
+    kinds.add(c.kind);
+  }
+  S.mine = { ...(S.mine || {}), kinds: [...kinds].sort() }; haptic(10); draw();
   try {
-    const ids = new Set(S.me.classes.map((x) => x.id)); joined ? ids.delete(c.id) : ids.add(c.id);
-    await rpc('udayan_update_classes', { p_token: student.token, p_class_ids: [...ids] });
-    await reloadMe(); haptic(10); S.games = null; toast(joined ? `Left ${c.name}` : `Joined ${c.name}`); draw();
-  } catch (e) { toast(e.message); btn.disabled = false; }
+    const r = await rpc('udayan_set_class', { p_token: student.token, p_class_id: c.id, p_join: !joined });
+    if (!r.ok) throw new Error(r.message || 'Could not update');
+    S.mine = { ...S.mine, kinds: r.kinds }; toast(joined ? `Left ${c.name}` : `Joined ${c.name}`);
+    S.games = null; S.sig = null; reloadMe().then(() => draw()).catch(() => {});
+  } catch (e) { S.me.classes = before.classes; S.mine = { ...S.mine, kinds: before.kinds }; toast(e.message, 'warn'); draw(); }
 }
+let interestQ = Promise.resolve();
 async function toggleInterest(k) {
-  const cur = new Set(S.mine?.kinds || []); cur.has(k) ? cur.delete(k) : cur.add(k);
-  S.mine = { ...S.mine, kinds: [...cur] }; draw(); haptic(8);
-  try { await rpc('udayan_set_interests', { p_token: student.token, p_kinds: [...cur] }); } catch (e) { toast(e.message); }
+  const prev = S.mine?.kinds || [];
+  const cur = new Set(prev); cur.has(k) ? cur.delete(k) : cur.add(k);
+  const next = [...cur].sort();
+  S.mine = { ...S.mine, kinds: next }; draw(); haptic(8);
+  // taps are sent one after another so a fast double-tap can't race itself
+  interestQ = interestQ.then(() => rpc('udayan_set_interests', { p_token: student.token, p_kinds: next })).catch((e) => { S.mine = { ...S.mine, kinds: prev }; toast(e.message, 'warn'); draw(); });
 }
 function classesView() {
   if (!S.info) return h('div', { class: 'skel-wrap' }, [1, 2, 3].map(() => h('div', { class: 'skel' })));
@@ -484,7 +501,7 @@ const GAMES = [
   { kind: 'dance', title: 'What’s your dance style?', sub: 'Three quick questions about how you move.', ic: 'dance', g: ['#1FB89A', '#F0452C'] },
 ];
 // games for the student's own interests (joined classes + chosen interests) come first
-const myKinds = () => new Set([...(S.me?.classes || []).map((c) => c.kind), ...(S.mine?.kinds || [])]);
+const myKinds = () => new Set(S.mine ? S.mine.kinds : (S.me?.classes || []).map((c) => c.kind));
 
 function playView() {
   const g = S.games;
