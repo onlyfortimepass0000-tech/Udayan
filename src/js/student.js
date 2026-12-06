@@ -377,7 +377,7 @@ async function toggleClass(c, joined, btn) {
   try {
     const ids = new Set(S.me.classes.map((x) => x.id)); joined ? ids.delete(c.id) : ids.add(c.id);
     await rpc('udayan_update_classes', { p_token: student.token, p_class_ids: [...ids] });
-    await reloadMe(); haptic(10); toast(joined ? `Left ${c.name}` : `Joined ${c.name}`); draw();
+    await reloadMe(); haptic(10); S.games = null; toast(joined ? `Left ${c.name}` : `Joined ${c.name}`); draw();
   } catch (e) { toast(e.message); btn.disabled = false; }
 }
 async function toggleInterest(k) {
@@ -492,7 +492,7 @@ function playView() {
   const reward = g?.game_coins ?? 5;
   return h('div', { class: 'stack lg' },
     h('div', { class: 'page-head' }, h('h1', { class: 'display sm' }, 'Play & ', h('em', {}, 'discover')), h('p', { class: 'muted' }, `Find the artist within you. Your first play of each game earns +${reward} coins.`)),
-    h('div', { class: 'stack' }, [...GAMES].sort((a, b) => (myKinds().has(b.kind) ? 1 : 0) - (myKinds().has(a.kind) ? 1 : 0)).map((gm) => {
+    h('div', { class: 'stack' }, (() => { const mk = myKinds(); const mine = GAMES.filter((x) => mk.has(x.kind)); return mine.length ? mine : GAMES; })().map((gm) => {
       const s = q(gm.kind); const res = s?.latest ? QUIZZES[gm.kind].results[s.latest] : null;
       return h('button', { class: 'game-card', style: { '--g1': gm.g[0], '--g2': gm.g[1] }, onClick: () => playQuiz(gm.kind, async (r) => { if (r?.ok) { S.games = null; S.history = null; await reloadMe(); } draw(); }, (S.me.student.name || '').split(' ')[0]) },
         h('div', { class: 'game-ic' }, icon(gm.ic, 28)),
