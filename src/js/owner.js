@@ -12,7 +12,7 @@ const TABS = [
 ];
 const KIND = { art: 'brush', music: 'music', dance: 'dance' };
 
-const O = { people: null, demand: null, seg: 'students', tab: 'today', day: null, att: null, tasks: null, students: null, crowd: null, leads: null, leadQ: '', leadOffset: 0, vouchers: null, settings: null, filter: 'all', q: '', defaultPin: false };
+const O = { fb: null, efb: null, efbDay: 0, admin: null, people: null, demand: null, seg: 'students', tab: 'today', day: null, att: null, tasks: null, students: null, crowd: null, leads: null, leadQ: '', leadOffset: 0, vouchers: null, settings: null, filter: 'all', q: '', defaultPin: false };
 let root, alive = true, timer;
 
 export async function renderOwner(el, route) {
@@ -68,10 +68,10 @@ async function load(t, quiet = false) {
   try {
     if (t === 'today') O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: O.day });
     if (t === 'tasks') { [O.tasks, O.settings] = await Promise.all([rpc('udayan_o_tasks', { p_token: T() }), O.settings || rpc('udayan_o_settings', { p_token: T() })]); }
-    if (t === 'students') [O.students, O.people, O.demand] = await Promise.all([rpc('udayan_o_students', { p_token: T() }), rpc('udayan_o_people', { p_token: T() }), rpc('udayan_o_demand', { p_token: T() })]);
-    if (t === 'crowd') { [O.crowd, O.leads] = await Promise.all([rpc('udayan_o_crowd', { p_token: T() }), rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0 })]); O.leadOffset = 0; }
+    if (t === 'students') [O.students, O.people, O.demand, O.fb] = await Promise.all([rpc('udayan_o_students', { p_token: T() }), rpc('udayan_o_people', { p_token: T() }), rpc('udayan_o_demand', { p_token: T() }), rpc('udayan_o_feedback', { p_token: T() })]);
+    if (t === 'crowd') { [O.crowd, O.leads, O.efb] = await Promise.all([rpc('udayan_o_crowd', { p_token: T() }), rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0 }), rpc('udayan_o_event_feedback', { p_token: T(), p_days_ago: O.efbDay })]); O.leadOffset = 0; }
     if (t === 'rewards') O.vouchers = await rpc('udayan_o_vouchers', { p_token: T() });
-    if (t === 'settings') O.settings = await rpc('udayan_o_settings', { p_token: T() });
+    if (t === 'settings') [O.settings, O.admin] = await Promise.all([rpc('udayan_o_settings', { p_token: T() }), rpc('udayan_o_admin_status', { p_token: T() })]);
     if (O.tab === t || t === 'today') { if (O.tab === t) draw(quiet); }
     if (t !== 'today' && !O.att) { O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: null }); draw(true); }
   } catch (e) { if (e.code !== 'UNAUTHORIZED') toast(e.message, 'warn'); }
@@ -235,6 +235,7 @@ function studentsView() {
     interestStrip(),
     newSignups(),
     demandView(),
+    feedbackView(),
     h('div', { class: 'grid2' },
       h('section', { class: 'card pad' }, secHead('Attendance · last 8 weeks'), h('div', { class: 'bars' }, d.weekly.map((w, i) => h('div', { class: 'bcol' }, h('b', {}, w.count || ''), h('i', { class: i === d.weekly.length - 1 ? 'cur' : '', style: { height: Math.max(3, (w.count / maxW) * 100) + '%' } }), h('small', {}, w.week.split(' ')[0]))))),
       h('section', { class: 'card pad' }, secHead('By class · last 30 days'), h('div', { class: 'hbars' }, d.by_class.map((c) => h('div', { class: 'hrow' }, h('span', {}, c.name), h('div', { class: 'bar' }, h('i', { class: `k-${c.kind}`, style: { width: Math.max(c.count ? 4 : 0, (c.count / maxC) * 100) + '%' } })), h('b', {}, c.count)))))),
@@ -263,6 +264,19 @@ function interestStrip() {
     h('div', { class: 'hbars' }, d.kinds.map((k) => h('div', { class: 'hrow' }, h('span', {}, KLAB[k.kind]), h('div', { class: 'bar' }, h('i', { class: `k-${k.kind}`, style: { width: Math.max(k.interested ? 4 : 0, (k.interested / top) * 100) + '%' } })),
       h('b', {}, `${k.interested} · ${Math.round((k.interested / tot) * 100)}%`)))),
     h('p', { class: 'fine' }, d.kinds.map((k) => `${KLAB[k.kind]}: ${enr(k.kind)} enrolled in ${k.classes} ${k.classes === 1 ? 'class' : 'classes'}`).join('  ·  ')));
+}
+
+function stars(n) { return h('span', { class: 'stars', 'aria-label': `${n} of 5` }, '★'.repeat(Math.round(n)), h('i', {}, '★'.repeat(5 - Math.round(n)))); }
+function feedbackView() {
+  const f = O.fb; if (!f) return null;
+  return h('section', { class: 'stack' }, secHead('Class feedback', h('span', { class: 'muted' }, f.count ? `${f.avg} ★ · ${f.count} ${f.count === 1 ? 'review' : 'reviews'}` : 'asked 15 min after each class')),
+    f.count ? h('div', { class: 'stack' },
+      h('div', { class: 'card pad' }, h('div', { class: 'hbars' }, f.classes.map((c) => h('div', { class: 'hrow' }, h('span', {}, c.name), h('div', { class: 'bar' }, h('i', { class: `k-${c.kind}`, style: { width: (c.avg / 5) * 100 + '%' } })), h('b', {}, `${c.avg} · ${c.n}`))))),
+      h('div', { class: 'card list' }, f.students.map((s) => h('div', { class: 'srow fbrow' }, h('i', { class: 'av', style: { '--h': hue(s.name) } }, initials(s.name)),
+        h('div', { class: 'grow' }, h('b', {}, s.name, ' ', stars(s.avg), h('small', { class: 'muted' }, ` ${s.avg} · ${s.n}`)),
+          s.rows.map((r) => h('small', { class: 'muted fbline' }, `${r.class || 'Class'} · ${'★'.repeat(r.stars)}${r.comment ? ' · “' + r.comment + '”' : ''}`))),
+        s.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${s.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${s.name}` }, icon('whatsapp', 18))))))
+      : h('div', { class: 'card pad' }, h('p', { class: 'muted' }, 'Students in a class get a 1–5 star popup 15 minutes after it ends. Their answers show up here, per student.')));
 }
 
 function demandView() {
@@ -310,12 +324,26 @@ function crowdView() {
   return h('div', { class: 'stack lg' },
     h('div', { class: 'head-row' }, h('p', { class: 'muted' }, 'Every musician gets their own QR. Their crowd plays the game and leaves a name + number.'), h('div', { class: 'row gap' }, h('button', { class: 'btn ghost', onClick: () => qrSheet({ name: 'Udayan Art & Music Avenue', code: '' }, { title: 'The Udayan game' }) }, icon('qr', 18), 'Studio game QR'), h('button', { class: 'btn primary', onClick: newShowSheet }, icon('plus', 18), 'New show night'))),
     h('div', { class: 'kpis four' }, kpi('Contacts captured', t.contacts, 'users'), kpi('Show entries', t.entries, 'mic'), kpi('Already students', t.students_matched, 'check'), kpi('With consent', t.consented, 'lock')),
+    eventFeedback(),
     h('div', { class: 'crowd-grid' },
     h('div', { class: 'stack lg' }, shows.length ? shows.map(showCard) : emptyState({ ic: 'mic', title: 'No show nights yet', text: 'Create one, add the musicians, print their QR codes — done.' })),
     h('section', { class: 'contacts-col' }, secHead('All contacts'),
       (() => { const q = h('input', { class: 'input search', type: 'search', placeholder: 'Search name or number', value: O.leadQ, 'aria-label': 'Search contacts' }); q.onchange = async () => { O.leadQ = q.value; O.leads = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0 }); O.leadOffset = 0; draw(true); }; return q; })(),
       O.leads?.rows.length ? h('div', { class: 'card list' }, O.leads.rows.map(leadRow)) : h('p', { class: 'muted pad' }, 'No contacts yet.'),
       O.leads && O.leads.rows.length < O.leads.total ? h('button', { class: 'btn ghost block', onClick: async () => { O.leadOffset += 40; const more = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: O.leadOffset }); O.leads.rows.push(...more.rows); draw(true); } }, `Show more (${O.leads.total - O.leads.rows.length} left)`) : null)));
+}
+
+function eventFeedback() {
+  const e = O.efb; if (!e) return null;
+  const msg = (r) => `Hi ${r.name.split(' ')[0]}! Thanks for coming to ${r.show}${r.artist ? ' (' + r.artist + ')' : ''} at Udayan. Could you rate your evening? It takes 10 seconds: ${location.origin}/#/feedback/${r.code}`;
+  const days = [['Today', 0], ['Yesterday', 1], ['2 days ago', 2]];
+  const todo = e.rows.filter((r) => !r.done && !r.demo);
+  return h('section', { class: 'card pad stack' }, secHead('Event feedback', h('span', { class: 'muted' }, 'sent on WhatsApp')),
+    h('div', { class: 'chips' }, days.map(([l, n]) => h('button', { class: `chip btn-chip ${O.efbDay === n ? 'on' : ''}`, onClick: async () => { O.efbDay = n; O.efb = await rpc('udayan_o_event_feedback', { p_token: T(), p_days_ago: n }); draw(true); } }, l))),
+    e.rows.length ? h('div', { class: 'list flat' }, e.rows.map((r) => h('div', { class: 'srow' }, h('i', { class: 'av', style: { '--h': hue(r.name) } }, initials(r.name)),
+      h('div', { class: 'grow' }, h('b', {}, r.name, r.done ? h('em', { class: 'demo-tag ok' }, `${r.stars}★ replied`) : null), h('small', { class: 'muted' }, `${r.show}${r.artist ? ' · ' + r.artist : ''} · ${r.demo ? '+91 ••••• •••••' : prettyPhone(r.phone)}`)),
+      r.demo || r.done ? null : h('a', { class: 'btn ink sm', href: `https://wa.me/91${r.phone}?text=${encodeURIComponent(msg(r))}`, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 16), 'Ask')))) : h('p', { class: 'muted' }, `No event check-ins ${days.find((d) => d[1] === O.efbDay)[0].toLowerCase()}.`),
+    todo.length ? h('p', { class: 'fine' }, `${todo.length} waiting for a feedback message — tap Ask to open WhatsApp with the message and link ready.`) : null);
 }
 
 function showCard(s) {
@@ -421,6 +449,23 @@ function vouchersView() {
 }
 
 // ═════════════════════════ settings ═════════════════════════
+function frontDeskCard() {
+  const a = O.admin; if (!a) return null;
+  const pin = h('input', { class: 'input', type: 'password', inputmode: 'numeric', placeholder: a.set ? 'New desk PIN (4–8 digits)' : 'Desk PIN (4–8 digits)', maxlength: 8, autocomplete: 'new-password' });
+  const save = h('button', { class: 'btn ink' }, a.set ? 'Change desk PIN' : 'Turn on front desk');
+  save.onclick = async () => { save.disabled = true; try { const r = await rpc('udayan_o_admin_pin', { p_token: T(), p_pin: pin.value }); if (!r.ok) toast(r.message, 'warn'); else { toast('Front-desk PIN saved', 'win'); O.admin = await rpc('udayan_o_admin_status', { p_token: T() }); draw(true); } } catch (e) { toast(e.message, 'warn'); } save.disabled = false; };
+  const terms = h('textarea', { class: 'input', rows: 9, maxlength: 6000, 'aria-label': 'Terms text' }, a.terms);
+  const saveT = h('button', { class: 'btn ghost' }, 'Save terms');
+  saveT.onclick = async () => { saveT.disabled = true; try { const r = await rpc('udayan_o_terms_save', { p_token: T(), p_text: terms.value }); toast(r.ok ? 'Terms updated' : r.message, r.ok ? 'win' : 'warn'); } catch (e) { toast(e.message, 'warn'); } saveT.disabled = false; };
+  const url = `${location.origin}/#/admin`;
+  return h('section', { class: 'card pad stack' }, secHead('Front desk', a.set ? h('em', { class: 'demo-tag ok' }, 'on') : h('em', { class: 'demo-tag' }, 'off')),
+    h('p', { class: 'muted' }, 'A separate page for your reception: it lists today’s students by name, shows who marked on their phone, and the desk ticks who is really present. Coins are paid on that tick.'),
+    h('div', { class: 'row gap' }, h('input', { class: 'input', readonly: true, value: url, 'aria-label': 'Front desk link', onClick: (e) => e.target.select() }), h('button', { class: 'btn ghost', onClick: () => copyText(url, 'Link copied') }, icon('copy', 16), 'Copy')),
+    h('div', { class: 'two' }, pin, save),
+    a.set ? h('button', { class: 'linkbtn', onClick: async () => { if (await confirmSheet({ title: 'Turn off front desk?', sub: 'The desk PIN stops working. Students’ attendance will wait for confirmation until you turn it back on.', confirm: 'Turn off', danger: true })) { await rpc('udayan_o_admin_pin', { p_token: T(), p_pin: '' }); O.admin = await rpc('udayan_o_admin_status', { p_token: T() }); draw(true); } } }, 'Turn off front desk') : null,
+    h('hr', { class: 'hair' }), h('h4', {}, 'Terms for daily students'), h('p', { class: 'muted' }, 'Shown once, on a student’s first login. Event guests never see it.'), terms, saveT);
+}
+
 function settingsView() {
   const s = O.settings;
   if (!s) return loading();
@@ -443,6 +488,7 @@ function settingsView() {
     h('section', { class: 'card pad stack' }, secHead('Timetable', h('button', { class: 'btn ink sm', onClick: () => classSheet() }, icon('plus', 16), 'Add class')),
       h('p', { class: 'muted' }, 'Attendance buttons only work during these hours (plus 10 minutes before). The times below are samples — set yours.'),
       h('div', { class: 'list flat' }, s.classes.map((c) => h('div', { class: 'srow' }, h('div', { class: `ticket-ic k-${c.kind}` }, icon(KIND[c.kind] || 'brush', 18)), h('div', { class: 'grow' }, h('b', {}, c.name), h('small', { class: 'muted' }, `${fmtDays(c.days)} · ${fmtRange(c.starts, c.ends)}`)), h('button', { class: 'icon-btn', 'aria-label': `Edit ${c.name}`, onClick: () => classSheet(c) }, icon('edit', 18)))))),
+    frontDeskCard(),
     h('section', { class: 'card pad stack' }, secHead('Owner PIN'), h('div', { class: 'two' }, op, np), savePin),
     h('section', { class: 'card pad stack' }, secHead('Sample data'),
       h('p', { class: 'muted' }, 'Fill the panel with 30 sample students, a past show night and 75 sample contacts so you can see how it looks with a busy studio. Sample items are tagged and can be removed in one tap.'),

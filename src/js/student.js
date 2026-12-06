@@ -19,7 +19,7 @@ const LEVELS = [
 const TASK_IC = { instagram: 'instagram', star: 'star', camera: 'camera', friends: 'friends', spark: 'sparkle' };
 const REWARD_IC = { candle: 'candle', ticket: 'ticket', gift: 'gift', crown: 'crown' };
 
-const S = { info: null, mine: null, me: null, tasks: null, games: null, rewards: null, history: null, shownBalance: null, sig: '' };
+const S = { att: { rows: [], rejected: [] }, info: null, mine: null, me: null, tasks: null, games: null, rewards: null, history: null, shownBalance: null, sig: '' };
 let root, tab = 'home', poll, alive = true;
 
 export async function renderStudent(el, route) {
@@ -36,18 +36,63 @@ async function boot() {
   mount(root, h('div', { class: 'app boot' }, h('div', { class: 'boot-mark' }, brandMark(44))));
   try {
     S.me = await rpc('udayan_me', { p_token: student.token });
-    S.sig = sigOf(S.me);
+    await loadAtt(); S.sig = sigOf(S.me);
+    const terms = await rpc('udayan_terms_status', { p_token: student.token });
+    if (!terms.accepted) await termsGate(terms.text);
     draw();
     clearInterval(poll);
     poll = setInterval(refreshQuiet, 30000);
+    setTimeout(checkFeedback, 1500);
   } catch (e) { if (e.code !== 'UNAUTHORIZED') { mount(root, h('div', { class: 'app fatal' }, h('h2', {}, 'Can’t reach Udayan'), h('p', {}, e.message), h('button', { class: 'btn primary', onClick: boot }, 'Try again'))); } }
 }
-const sigOf = (me) => JSON.stringify([me.balance, me.count, me.classes.map((c) => [c.id, c.status.state, c.marked])]);
+const sigOf = (me) => JSON.stringify([me.balance, me.count, me.classes.map((c) => [c.id, c.status.state, c.marked]), S.att]);
+async function loadAtt() { try { const a = await rpc('udayan_att_today', { p_token: student.token }); S.att = { rows: a.rows, rejected: a.rejected }; } catch { /* keep last */ } }
+const attOf = (id) => S.att.rows.find((r) => r.class_id === id);
+
+// Terms: shown once, to daily students only, before anything else. No way past it except Accept.
+function termsGate(text) {
+  return new Promise((resolve) => {
+    const box = h('input', { type: 'checkbox', id: 'terms-ok' });
+    const btn = h('button', { class: 'btn primary block lg', disabled: true }, 'Accept & continue');
+    box.onchange = () => { btn.disabled = !box.checked; };
+    btn.onclick = async () => { btn.disabled = true; try { await rpc('udayan_accept_terms', { p_token: student.token }); resolve(); } catch (e) { toast(e.message, 'warn'); btn.disabled = false; } };
+    mount(root, h('div', { class: 'app terms' }, h('div', { class: 'stack lg pad' },
+      brandMark(40), h('div', {}, h('p', { class: 'eyebrow' }, 'Before you start'), h('h1', { class: 'display sm' }, 'Studio ', h('em', {}, 'terms')), h('p', { class: 'muted' }, 'Please read and accept these once. You won’t be asked again.')),
+      h('div', { class: 'terms-box', tabindex: 0 }, text),
+      h('label', { class: 'check-row' }, box, h('span', {}, 'I have read and agree to the terms above.')), btn)));
+  });
+}
+
+// Feedback pops up 15 minutes after a class I'm in has ended
+async function checkFeedback() {
+  if (!alive || document.hidden || document.querySelector('.sheet-back') || !student.token) return;
+  let r; try { r = await rpc('udayan_pending_feedback', { p_token: student.token }); } catch { return; }
+  const key = (c) => `ud.fb.${c.class_id}.${new Date(S.me?.now || Date.now()).toISOString().slice(0, 10)}`;
+  const row = r.rows.find((c) => !sessionStorage.getItem(key(c)));
+  if (row) feedbackSheet(row, key(row));
+}
+function feedbackSheet(c, key) {
+  let stars = 0;
+  const row = h('div', { class: 'fb-stars', role: 'radiogroup', 'aria-label': 'Rating' });
+  const paint = () => row.replaceChildren(...[1, 2, 3, 4, 5].map((n) => h('button', { type: 'button', class: n <= stars ? 'on' : '', role: 'radio', 'aria-checked': n === stars, 'aria-label': `${n} star${n > 1 ? 's' : ''}`, onClick: () => { stars = n; haptic(10); paint(); } }, icon('star', 36))));
+  paint();
+  const note = h('textarea', { class: 'input', rows: 2, maxlength: 500, placeholder: 'One line for the studio (optional)', 'aria-label': 'Comment' });
+  const err = h('p', { class: 'form-err', role: 'alert' });
+  const send = h('button', { class: 'btn primary block lg' }, 'Send');
+  const close = sheet({ title: `How was ${c.name}?`, sub: 'Takes 5 seconds — it helps us improve your class.', onClose: () => sessionStorage.setItem(key, '1'),
+    body: h('div', { class: 'stack fbk-pop' }, row, note, err, send, h('button', { class: 'linkbtn center', onClick: () => close() }, 'Not now')) });
+  send.onclick = async () => {
+    err.textContent = ''; if (!stars) { err.textContent = 'Tap a star rating first.'; return; }
+    send.disabled = true;
+    try { const r = await rpc('udayan_feedback_submit', { p_token: student.token, p_class_id: c.class_id, p_stars: stars, p_comment: note.value }); if (!r.ok) { err.textContent = r.message; send.disabled = false; return; } sessionStorage.setItem(key, '1'); close(); toast('Thanks for the feedback!', 'win'); } catch (e) { err.textContent = e.message; send.disabled = false; }
+  };
+}
 async function refreshQuiet() {
   if (document.hidden || !alive || tab !== 'home' || document.querySelector('.sheet-back')) return;
-  try { const me = await rpc('udayan_me', { p_token: student.token }); const s = sigOf(me); if (s !== S.sig) { S.me = me; S.sig = s; draw(); } } catch { /* ignore */ }
+  try { const me = await rpc('udayan_me', { p_token: student.token }); await loadAtt(); const s = sigOf(me); if (s !== S.sig) { S.me = me; S.sig = s; draw(); } } catch { /* ignore */ }
+  checkFeedback();
 }
-async function reloadMe() { S.me = await rpc('udayan_me', { p_token: student.token }); S.sig = sigOf(S.me); }
+async function reloadMe() { S.me = await rpc('udayan_me', { p_token: student.token }); await loadAtt(); S.sig = sigOf(S.me); }
 
 // ═════════════════════════ login ═════════════════════════
 function loginView() {
@@ -97,6 +142,8 @@ async function classStep(nm, ph) {
       if (!r.ok) { toast(r.message); btn.disabled = false; return; }
       student.set(r.token); remember.set({ name: nm, phone: ph });
       try { await rpc('udayan_set_interests', { p_token: r.token, p_kinds: picker.kinds() }); } catch { /* non-blocking */ }
+      const terms = await rpc('udayan_terms_status', { p_token: r.token });
+      if (!terms.accepted) await termsGate(terms.text);
       await reloadMe(); welcome(r.name);
     } catch (e) { toast(e.message); btn.disabled = false; }
   };
@@ -152,6 +199,7 @@ function draw() {
   if (tab === 'classes' && !S.info) loadClasses();
   if (tab === 'earn' && !S.tasks) loadTasks();
   if (tab === 'play' && !S.games) loadGames();
+  if (tab === 'play' && !S.mine) loadClasses();
   if (tab === 'rewards' && !S.rewards) loadRewards();
   if (tab === 'me' && !S.history) loadHistory();
 }
@@ -204,10 +252,13 @@ function todayCard() {
 
 function ticket(c) {
   const s = c.status;
-  const st = c.marked ? 'done' : s.state;
-  const label = c.marked ? 'Marked' : s.state === 'live' ? 'Live now' : s.state === 'upcoming' ? 'Opens ' + fmtTime(shiftMin(s.starts, -10)) : 'Ended';
-  const btn = c.marked
-    ? h('div', { class: 'btn-done' }, icon('check', 20), 'You’re in · +10 coins earned')
+  const a = attOf(c.id), rej = S.att.rejected.includes(c.id), waiting = c.marked && a && a.verified !== true;
+  const st = rej ? 'ended' : waiting ? 'wait' : c.marked ? 'done' : s.state;
+  const label = rej ? 'Absent' : waiting ? 'Waiting' : c.marked ? 'Confirmed' : s.state === 'live' ? 'Live now' : s.state === 'upcoming' ? 'Opens ' + fmtTime(shiftMin(s.starts, -10)) : 'Ended';
+  const btn = rej ? h('div', { class: 'btn-wait' }, icon('clock', 18), 'The front desk has you down as absent today — please check with them.')
+    : waiting ? h('div', { class: 'btn-wait' }, icon('clock', 18), 'Marked ✓ The front desk will confirm you, then +10 coins land in your wallet.')
+    : c.marked
+    ? h('div', { class: 'btn-done' }, icon('check', 20), 'Confirmed · +10 coins earned')
     : s.state === 'live'
       ? h('button', { class: 'btn mark block lg', onClick: (e) => markAttendance(c, e.currentTarget) }, h('span', { class: 'pulse' }), icon('check', 22), 'Mark attendance', h('span', { class: 'plus' }, '+10', coin(18)))
       : s.state === 'upcoming'
@@ -227,6 +278,7 @@ async function markAttendance(c, btn) {
     const r = await rpc('udayan_mark_attendance', { p_token: student.token, p_class_id: c.id });
     if (!r.ok) { toast(r.message, 'warn'); await reloadMe(); draw(); return; }
     haptic([18, 40, 18]);
+    if (r.pending) { await reloadMe(); draw(); toast(r.message, 'win'); return; }
     flyCoins(btn, $('#balance-pill'), 7);
     confetti(btn, 30);
     await reloadMe();
@@ -429,7 +481,10 @@ async function loadGames() { try { S.games = await rpc('udayan_games', { p_token
 const GAMES = [
   { kind: 'music', title: 'What kind of listener are you?', sub: 'Three quick questions about how music moves you.', ic: 'music', g: ['#FFB52E', '#E5382E'] },
   { kind: 'art', title: 'What kind of creator are you?', sub: 'Pick the pictures that feel like you.', ic: 'brush', g: ['#7B5CFF', '#F7791E'] },
+  { kind: 'dance', title: 'What’s your dance style?', sub: 'Three quick questions about how you move.', ic: 'dance', g: ['#1FB89A', '#F0452C'] },
 ];
+// games for the student's own interests (joined classes + chosen interests) come first
+const myKinds = () => new Set([...(S.me?.classes || []).map((c) => c.kind), ...(S.mine?.kinds || [])]);
 
 function playView() {
   const g = S.games;
@@ -437,7 +492,7 @@ function playView() {
   const reward = g?.game_coins ?? 5;
   return h('div', { class: 'stack lg' },
     h('div', { class: 'page-head' }, h('h1', { class: 'display sm' }, 'Play & ', h('em', {}, 'discover')), h('p', { class: 'muted' }, `Find the artist within you. Your first play of each game earns +${reward} coins.`)),
-    h('div', { class: 'stack' }, GAMES.map((gm) => {
+    h('div', { class: 'stack' }, [...GAMES].sort((a, b) => (myKinds().has(b.kind) ? 1 : 0) - (myKinds().has(a.kind) ? 1 : 0)).map((gm) => {
       const s = q(gm.kind); const res = s?.latest ? QUIZZES[gm.kind].results[s.latest] : null;
       return h('button', { class: 'game-card', style: { '--g1': gm.g[0], '--g2': gm.g[1] }, onClick: () => playQuiz(gm.kind, async (r) => { if (r?.ok) { S.games = null; S.history = null; await reloadMe(); } draw(); }, (S.me.student.name || '').split(' ')[0]) },
         h('div', { class: 'game-ic' }, icon(gm.ic, 28)),
@@ -448,7 +503,7 @@ function playView() {
       !g ? h('div', { class: 'skel-wrap' }, [1, 2].map(() => h('div', { class: 'skel' }))) : g.history.length ? h('div', { class: 'card list' }, g.history.map((x) => {
         const r = QUIZZES[x.quiz].results[x.result];
         return h('div', { class: 'row-item' }, h('div', { class: 'ri-ic r-game', style: { background: `linear-gradient(135deg, ${r.grad[0]}, ${r.grad[1]})`, color: '#fff' } }, icon(r.ic, 18)),
-          h('div', { class: 'grow' }, h('b', {}, r.name), h('small', { class: 'muted' }, `${x.quiz === 'music' ? 'Listener' : 'Creator'} type · ${ago(x.at)}`)),
+          h('div', { class: 'grow' }, h('b', {}, r.name), h('small', { class: 'muted' }, `${x.quiz === 'music' ? 'Listener' : x.quiz === 'dance' ? 'Mover' : 'Creator'} type · ${ago(x.at)}`)),
           x.coins ? h('b', { class: 'delta pos' }, '+' + x.coins) : null);
       })) : emptyState({ ic: 'sparkle', title: 'No games played yet', text: 'Take a minute — you’ll get a shareable card and some coins.' })));
 }

@@ -15,18 +15,56 @@ export async function renderShow(root, route) {
   const store = `ud.show.${code || '-'}`;
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(store) || 'null'); } catch { /* ignore */ }
-  const st = { step: saved ? 'result' : 'intro', i: 0, answers: [], picked: null, who: saved, dir: 1 };
+  const st = { step: saved ? (saved.key ? 'result' : 'in') : 'checkin', i: 0, answers: [], picked: null, who: saved, dir: 1 };
   let alive = true;
 
   const draw = () => {
     if (!alive) return;
-    const view = st.step === 'intro' ? intro() : st.step === 'q' ? question() : st.step === 'gate' ? gate() : result();
+    const view = st.step === 'checkin' ? checkin() : st.step === 'in' ? checkedIn() : st.step === 'intro' ? intro() : st.step === 'q' ? question() : st.step === 'gate' ? gate() : result();
     mount(root, h('div', { class: `show step-${st.step}` }, h('div', { class: 'stage-lights', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('div', { class: 'grain', 'aria-hidden': 'true' }), top(), view));
     if (st.step === 'result' && st.fresh) { st.fresh = false; setTimeout(() => confetti(document.querySelector('.rc-ic'), 60), 300); haptic(25); }
   };
 
   const top = () => h('header', { class: 'show-top' }, h('img', { src: '/assets/logo-light.png', alt: 'Udayan Art & Music Avenue', height: 34, style: { height: '34px', width: 'auto' } }),
     info.found ? h('span', { class: 'live-pill' }, h('i'), `Live · ${info.artist}`) : h('span', { class: 'live-pill' }, h('i'), 'Live at Udayan'));
+
+  // ── fast check-in: name + phone is the attendance for this programme; the game is optional afterwards ──
+  const checkin = () => {
+    const name = h('input', { class: 'input dark', name: 'name', autocomplete: 'name', placeholder: 'Your name', maxlength: 60, 'aria-label': 'Your name' });
+    const phone = h('input', { class: 'input dark', name: 'tel', type: 'tel', inputmode: 'numeric', autocomplete: 'tel-national', placeholder: 'Mobile number', maxlength: 18, 'aria-label': 'Mobile number' });
+    const err = h('p', { class: 'form-err', role: 'alert' });
+    const btn = h('button', { class: 'btn primary block lg', type: 'submit' }, icon('check', 18), 'I’m here — check me in');
+    const form = h('form', { class: 'stack', novalidate: true, onSubmit: async (e) => {
+      e.preventDefault(); err.textContent = '';
+      const nm = name.value.trim(); const ph = phone.value.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '');
+      if (nm.length < 2) { err.textContent = 'Add your name.'; return name.focus(); }
+      if (!/^[6-9]\d{9}$/.test(ph)) { err.textContent = 'Enter a valid 10-digit mobile number.'; return phone.focus(); }
+      btn.disabled = true; btn.classList.add('busy');
+      try {
+        const res = await rpc('udayan_capture', { p_code: code || null, p_name: nm, p_phone: ph, p_answers: null, p_result: null, p_consent: true });
+        if (!res.ok) { err.textContent = res.message || 'Something is off — try again.'; btn.disabled = false; btn.classList.remove('busy'); return; }
+        st.who = { name: nm, phone: ph, key: null, already: res.already };
+        try { localStorage.setItem(store, JSON.stringify(st.who)); } catch { /* private mode */ }
+        st.step = 'in'; st.fresh = true; haptic(25); draw();
+      } catch (ex) { err.textContent = ex.message; btn.disabled = false; btn.classList.remove('busy'); }
+    } }, h('label', { class: 'field dark' }, name), h('label', { class: 'field dark' }, h('div', { class: 'phone-wrap dark' }, h('b', {}, '+91'), phone)), err, btn,
+    h('p', { class: 'fine dark center' }, 'By continuing you agree that Udayan may message you on WhatsApp / SMS about shows, workshops and your feedback. Reply STOP anytime. We never share your number.'));
+    return h('main', { class: 'show-main gate' },
+      h('p', { class: 'eyebrow light rise' }, info.found ? `Tonight · ${info.artist}` : 'Tonight at Udayan'),
+      h('h1', { class: 'display xl rise', style: { '--d': '70ms' } }, 'Welcome — ', h('em', {}, 'check in')),
+      h('p', { class: 'lede rise', style: { '--d': '140ms' } }, 'Just your name and number. That marks you present — and you can play a quick game after.'),
+      h('div', { class: 'rise', style: { '--d': '200ms' } }, form));
+  };
+  const checkedIn = () => {
+    const first = st.who.name.split(' ')[0];
+    return h('main', { class: 'show-main intro' },
+      h('div', { class: 'fb-done rise' }, icon('check', 40)),
+      h('p', { class: 'eyebrow light rise' }, st.who.already ? 'Already checked in' : 'You’re checked in'),
+      h('h1', { class: 'display xl rise', style: { '--d': '80ms' } }, `Welcome, `, h('em', {}, first)),
+      h('p', { class: 'lede rise', style: { '--d': '140ms' } }, `Your attendance${info.found ? ` for ${info.artist}’s show` : ''} is recorded. Enjoy the evening — we’ll WhatsApp you a quick feedback link afterwards.`),
+      h('button', { class: 'btn primary block lg rise', style: { '--d': '220ms' }, onClick: () => { st.step = 'intro'; draw(); } }, 'Play the game', icon('arrow', 20)),
+      info.instagram && h('a', { class: 'btn glass block rise', style: { '--d': '280ms' }, href: `https://instagram.com/${info.instagram}`, target: '_blank', rel: 'noopener noreferrer' }, icon('instagram', 18), 'Follow us'));
+  };
 
   // ── intro ──
   const intro = () => h('main', { class: 'show-main intro' },
@@ -58,7 +96,7 @@ export async function renderShow(root, route) {
     document.querySelectorAll('.opt').forEach((b) => b !== el && b.classList.add('dim'));
     setTimeout(() => {
       st.answers.push(o.key); st.picked = null;
-      if (st.i + 1 < quiz.questions.length) { st.i += 1; } else { st.step = 'gate'; }
+      if (st.i + 1 < quiz.questions.length) { st.i += 1; } else if (st.who) { st.who.key = score(kind, st.answers).key; try { localStorage.setItem(store, JSON.stringify(st.who)); } catch { /* private mode */ } st.step = 'result'; st.fresh = true; } else { st.step = 'gate'; }
       draw();
     }, 420);
   };
@@ -124,7 +162,7 @@ export async function renderShow(root, route) {
       h('div', { class: 'row gap rise', style: { '--d': '260ms' } },
         h('button', { class: 'btn glass grow', onClick: share }, icon('share', 18), 'Share my achievement'),
         info.instagram && h('a', { class: 'btn glass grow', href: `https://instagram.com/${info.instagram}`, target: '_blank', rel: 'noopener noreferrer' }, icon('instagram', 18), 'Follow us')),
-      h('button', { class: 'linkbtn light center', onClick: () => { try { localStorage.removeItem(store); } catch { /* ignore */ } st.who = null; st.step = 'intro'; st.answers = []; draw(); } }, 'Not you? Play again'),
+      h('button', { class: 'linkbtn light center', onClick: () => { try { localStorage.removeItem(store); } catch { /* ignore */ } st.who = null; st.step = 'checkin'; st.answers = []; draw(); } }, 'Not you? Check in again'),
       h('p', { class: 'fine dark center' }, 'Udayan Art & Music Avenue · Solus, Hiranandani Estate, Thane West'));
   };
 

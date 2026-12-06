@@ -56,6 +56,32 @@ export const QUIZZES = {
       observer: { name: 'The Quiet Observer', short: 'Quiet Observer', tagline: 'You notice what everyone else walks past.', blurb: 'A pear, a shadow, the way light sits on a glass. You draw what’s truly there — and somehow make it feel more real than real.', traits: ['Sharp eye', 'Calm focus', 'Truth in detail'], grad: ['#8a7358', '#2e241a'], ic: 'eye', match: 'Sunday Sketch Club', cta: 'a Sunday Sketch Club trial' },
     },
   },
+  dance: {
+    noun: 'mover',
+    questions: [
+      { id: 'floor', prompt: 'The music starts. Where do you want to be?', options: [
+        { key: 'flow', label: 'Barefoot, eyes closed, drifting', icon: 'wave' },
+        { key: 'beat', label: 'Right in the middle of the crowd', icon: 'friends' },
+        { key: 'grace', label: 'Centre stage, every step planned', icon: 'sparkle' },
+        { key: 'fire', label: 'Front row, going all out', icon: 'flame' } ] },
+      { id: 'colour', prompt: 'Pick the colour of your movement.', options: [
+        { key: 'flow', label: 'Ocean teal', orb: ['#7be0cf', '#0e5a63'] },
+        { key: 'beat', label: 'Sunset gold', orb: ['#ffd36a', '#f08a1c'] },
+        { key: 'grace', label: 'Rose & ivory', orb: ['#ffd6e0', '#c2506f'] },
+        { key: 'fire', label: 'Blazing red', orb: ['#ff7a3d', '#a3121e'] } ] },
+      { id: 'move', prompt: 'Your signature move is…', options: [
+        { key: 'flow', label: 'A slow, rolling wave', icon: 'wave' },
+        { key: 'beat', label: 'A bouncy groove on the beat', icon: 'music' },
+        { key: 'grace', label: 'A clean, perfect spin', icon: 'star' },
+        { key: 'fire', label: 'A big jump nobody expected', icon: 'bolt' } ] },
+    ],
+    results: {
+      flow: { name: 'The Flow Spirit', short: 'Flow Spirit', tagline: 'You move like water.', blurb: 'You feel the music in your whole body and let it carry you. Contemporary and freestyle are your natural home — expressive, soft and a little bit magic.', traits: ['Expressive', 'Fluid', 'Feels the music'], grad: ['#1fb89a', '#0f3f6b'], ic: 'wave', match: 'Dance', cta: 'a Dance trial class' },
+      beat: { name: 'The Beat Rider', short: 'Beat Rider', tagline: 'The rhythm finds you first.', blurb: 'Your timing is instinct. You’re the reason a group of friends ends up dancing — grooves, hip-hop and Bollywood beats all feel like home.', traits: ['Rhythm in your bones', 'Crowd-lifter', 'Always on beat'], grad: ['#ff9a2e', '#d83a6a'], ic: 'music', match: 'Dance', cta: 'a Dance trial class' },
+      grace: { name: 'The Graceful Classic', short: 'Graceful Classic', tagline: 'Every step has a story.', blurb: 'You love precision, posture and technique. Classical and semi-classical forms reward exactly the patience and polish you already have.', traits: ['Precise', 'Elegant', 'Patient'], grad: ['#d96a8a', '#5a1b3f'], ic: 'sparkle', match: 'Dance', cta: 'a Dance trial class' },
+      fire: { name: 'The Fire Performer', short: 'Fire Performer', tagline: 'Born for the spotlight.', blurb: 'Big energy, big moves, zero shyness. Give you a stage and a beat and you light the whole room — high-energy and performance styles were made for you.', traits: ['Fearless', 'High-energy', 'Stage-hungry'], grad: ['#ff5a2e', '#8a0f2a'], ic: 'flame', match: 'Dance', cta: 'a Dance trial class' },
+    },
+  },
 };
 
 export function score(kind, answers) {

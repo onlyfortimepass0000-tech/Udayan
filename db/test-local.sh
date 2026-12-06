@@ -9,5 +9,9 @@ psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/01_schema.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/02_functions.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/03_verify_games.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/04_interests_people.sql
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/05_admin_feedback.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test.sql 2>&1 | sed -e 's/^psql:db\/test.sql:[0-9]*: //'
+bash dev/reset-db.sh
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test_04.sql 2>&1 | sed -e 's/^psql:db\/test_04.sql:[0-9]*: //'
+bash dev/reset-db.sh
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test_05.sql 2>&1 | sed -e "s/^psql:db\/test_05.sql:[0-9]*: //"

@@ -3,6 +3,8 @@ import { $, mount, h } from './ui.js';
 import { renderStudent } from './student.js';
 import { renderOwner } from './owner.js';
 import { renderShow } from './show.js';
+import { renderAdmin } from './admin.js';
+import { renderFeedback } from './feedback.js';
 
 let cleanup = null;
 let routeKey = '';
@@ -21,15 +23,15 @@ export const go = (hash, replace = false) => {
 async function render() {
   const root = $('#app');
   const r = parse();
-  const kind = ['owner', 'show'].includes(r.view) ? r.view : 'student';
+  const kind = ['owner', 'show', 'admin', 'feedback'].includes(r.view) ? r.view : 'student';
   document.body.dataset.mode = kind;
-  document.body.classList.toggle('night', kind === 'show');
+  document.body.classList.toggle('night', kind === 'show' || kind === 'feedback');
   const key = kind + ':' + (r.parts[0] === 'owner' ? '' : '');
   if (typeof cleanup === 'function') { try { cleanup(); } catch { /* ignore */ } }
   cleanup = null;
   routeKey = key;
   window.scrollTo(0, 0);
-  const fn = kind === 'owner' ? renderOwner : kind === 'show' ? renderShow : renderStudent;
+  const fn = { owner: renderOwner, show: renderShow, admin: renderAdmin, feedback: renderFeedback }[kind] || renderStudent;
   try { cleanup = await fn(root, r); }
   catch (e) {
     console.error(e);

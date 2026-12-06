@@ -6,6 +6,13 @@ set client_min_messages = warning;
 
 create or replace function pg_temp.ok(cond boolean, msg text) returns void language plpgsql as $$
 begin if cond is not true then raise exception 'FAIL: %', msg; end if; raise notice 'ok   - %', msg; end $$;
+-- the front desk confirming a self-marked class (coins are paid on confirmation)
+create or replace function pg_temp.confirm(p_sid bigint, p_cid bigint) returns jsonb language plpgsql as $$
+begin
+  update udayan.attendance set verified = true, verified_at = now() where student_id = p_sid and class_id = p_cid and day = udayan.ist_today();
+  return udayan.award_attendance(p_sid, p_cid);
+end $$;
+
 
 truncate udayan.attendance, udayan.ledger, udayan.task_claims, udayan.task_opens, udayan.game_plays, udayan.redemptions, udayan.lead_entries, udayan.leads,
          udayan.artists, udayan.shows, udayan.session_overrides, udayan.enrollments, udayan.sessions, udayan.owner_attempts,
@@ -66,7 +73,9 @@ begin
   r := public.udayan_mark_attendance(tok, cid_none);
   perform pg_temp.ok(r->>'error' = 'NOT_LIVE', 'attendance: blocked on a non-class day');
   r := public.udayan_mark_attendance(tok, cid_live);
-  perform pg_temp.ok((r->>'ok')::boolean and (r->>'coins')::int = 10 and (r->>'balance')::int = 30, 'attendance: +10 coins during class');
+  perform pg_temp.ok((r->>'ok')::boolean and (r->>'pending')::boolean and udayan.balance(udayan.student_id(tok)) = 20, 'attendance: marked, coins wait for the front desk');
+  perform pg_temp.confirm(udayan.student_id(tok), cid_live);
+  perform pg_temp.ok(udayan.balance(udayan.student_id(tok)) = 30, 'attendance: +10 coins once confirmed');
   r := public.udayan_mark_attendance(tok, cid_live);
   perform pg_temp.ok(r->>'error' = 'ALREADY', 'attendance: only once a day per class');
   r := public.udayan_mark_attendance(tok, cid_soon);
@@ -89,8 +98,8 @@ begin
   perform pg_temp.ok((select count(*) from udayan.attendance where student_id = sid) = 4, 'setup: 4 lifetime classes');
   bal := udayan.balance(sid);
   r := public.udayan_mark_attendance(tok, cid_live);
-  perform pg_temp.ok((r->>'ok')::boolean and (r->>'leveled_up')::boolean, 'level: 5th class levels up');
-  perform pg_temp.ok((r->'level'->>'name') = 'Flow', 'level: now Flow');
+  r := pg_temp.confirm(sid, cid_live);
+  perform pg_temp.ok(udayan.level_info((select count(*) from udayan.attendance where student_id = sid)::int)->>'name' = 'Flow', 'level: 5th class levels up to Flow');
   perform pg_temp.ok(udayan.balance(sid) = bal + 10 + 25, 'level: +10 attendance +25 level bonus');
 
   -- streak: 4 consecutive weeks
@@ -100,6 +109,7 @@ begin
     select sid, cid_none, (date_trunc('week', udayan.ist_today())::date) - 7 * g + 1, 10 from generate_series(1, 3) g;
   perform pg_temp.ok(udayan.week_streak(sid) = 3, 'streak: 3 consecutive past weeks (current empty) = 3');
   r := public.udayan_mark_attendance(tok, cid_live);
+  r := pg_temp.confirm(sid, cid_live);
   perform pg_temp.ok(exists (select 1 from jsonb_array_elements(r->'bonuses') b where b->>'kind' = 'streak'), 'streak: 4th consecutive week pays +20');
 
   -- tasks

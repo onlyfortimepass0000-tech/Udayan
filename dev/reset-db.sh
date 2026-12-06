@@ -9,3 +9,4 @@ psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/01_schema.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/02_functions.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/03_verify_games.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/04_interests_people.sql
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/05_admin_feedback.sql
