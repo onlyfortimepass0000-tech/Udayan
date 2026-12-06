@@ -5,6 +5,7 @@ import { h, mount, icon, coin, brandMark, toast, sheet, confirmSheet, countUp, c
 
 const TABS = [
   { id: 'home', label: 'Home', ic: 'home' },
+  { id: 'classes', label: 'Classes', ic: 'brush' },
   { id: 'earn', label: 'Earn', ic: 'bolt' },
   { id: 'play', label: 'Play', ic: 'game' },
   { id: 'rewards', label: 'Rewards', ic: 'gift' },
@@ -18,7 +19,7 @@ const LEVELS = [
 const TASK_IC = { instagram: 'instagram', star: 'star', camera: 'camera', friends: 'friends', spark: 'sparkle' };
 const REWARD_IC = { candle: 'candle', ticket: 'ticket', gift: 'gift', crown: 'crown' };
 
-const S = { me: null, tasks: null, games: null, rewards: null, history: null, shownBalance: null, sig: '' };
+const S = { info: null, mine: null, me: null, tasks: null, games: null, rewards: null, history: null, shownBalance: null, sig: '' };
 let root, tab = 'home', poll, alive = true;
 
 export async function renderStudent(el, route) {
@@ -143,11 +144,12 @@ function draw() {
   if (!alive || !S.me) return;
   const me = S.me;
   const pill = h('button', { class: 'coin-pill', id: 'balance-pill', 'aria-label': `${me.balance} coins`, onClick: () => go('rewards') }, coin(22), h('b', { id: 'pill-num' }, num(me.balance)));
-  const body = tab === 'earn' ? earnView() : tab === 'play' ? playView() : tab === 'rewards' ? rewardsView() : tab === 'me' ? meView() : homeView();
+  const body = tab === 'classes' ? classesView() : tab === 'earn' ? earnView() : tab === 'play' ? playView() : tab === 'rewards' ? rewardsView() : tab === 'me' ? meView() : homeView();
   mount(root, h('div', { class: 'app main' },
     h('header', { class: 'topbar' }, brandMark(28), h('div', { class: 'grow' }), pill),
     h('main', { class: 'view', key: tab }, body),
     h('nav', { class: 'tabbar', 'aria-label': 'Main' }, TABS.map((t) => h('button', { class: `tab ${t.id === tab ? 'on' : ''}`, 'aria-current': t.id === tab ? 'page' : null, onClick: () => go(t.id) }, icon(t.ic, 22), h('span', {}, t.label))))));
+  if (tab === 'classes' && !S.info) loadClasses();
   if (tab === 'earn' && !S.tasks) loadTasks();
   if (tab === 'play' && !S.games) loadGames();
   if (tab === 'rewards' && !S.rewards) loadRewards();
@@ -299,8 +301,58 @@ async function pickClasses() {
   const close = sheet({ title: 'My classes', sub: 'Your attendance button shows up for these. Tap anything not scheduled yet to tell us you’re interested.', body: h('div', { class: 'stack' }, picker.el, save), wide: true });
   save.onclick = async () => {
     save.disabled = true;
-    try { await rpc('udayan_update_classes', { p_token: student.token, p_class_ids: picker.selected() }); await rpc('udayan_set_interests', { p_token: student.token, p_kinds: picker.kinds() }); await reloadMe(); close(); draw(); toast('Classes updated'); } catch (e) { toast(e.message); save.disabled = false; }
+    try { await rpc('udayan_update_classes', { p_token: student.token, p_class_ids: picker.selected() }); await rpc('udayan_set_interests', { p_token: student.token, p_kinds: picker.kinds() }); await reloadMe(); S.info = S.mine = null; close(); draw(); toast('Classes updated'); } catch (e) { toast(e.message); save.disabled = false; }
   };
+}
+
+// ═════════════════════════ classes ═════════════════════════
+async function loadClasses() {
+  try { [S.info, S.mine] = await Promise.all([rpc('udayan_public_info'), rpc('udayan_my_interests', { p_token: student.token })]); if (tab === 'classes') draw(); } catch (e) { toast(e.message); }
+}
+function istNow() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(S.me?.now || Date.now())).map((x) => [x.type, x.value]));
+  return { day: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday), min: (+p.hour % 24) * 60 + +p.minute };
+}
+const toMin = (t) => { const [a, b] = t.split(':').map(Number); return a * 60 + b; };
+function classState(c) {
+  const n = istNow();
+  if (c.days.includes(n.day) && n.min >= toMin(c.starts) && n.min < toMin(c.ends)) return { live: true, label: 'Live now', rank: 0 };
+  if (c.days.includes(n.day) && n.min < toMin(c.starts)) return { live: false, label: `Today · ${fmtTime(c.starts)}`, rank: 1 };
+  return { live: false, label: fmtDays(c.days), rank: 2 };
+}
+async function toggleClass(c, joined, btn) {
+  btn.disabled = true;
+  try {
+    const ids = new Set(S.me.classes.map((x) => x.id)); joined ? ids.delete(c.id) : ids.add(c.id);
+    await rpc('udayan_update_classes', { p_token: student.token, p_class_ids: [...ids] });
+    await reloadMe(); haptic(10); toast(joined ? `Left ${c.name}` : `Joined ${c.name}`); draw();
+  } catch (e) { toast(e.message); btn.disabled = false; }
+}
+async function toggleInterest(k) {
+  const cur = new Set(S.mine?.kinds || []); cur.has(k) ? cur.delete(k) : cur.add(k);
+  S.mine = { ...S.mine, kinds: [...cur] }; draw(); haptic(8);
+  try { await rpc('udayan_set_interests', { p_token: student.token, p_kinds: [...cur] }); } catch (e) { toast(e.message); }
+}
+function classesView() {
+  if (!S.info) return h('div', { class: 'skel-wrap' }, [1, 2, 3].map(() => h('div', { class: 'skel' })));
+  const mine = new Set(S.me.classes.map((c) => c.id)), kinds = new Set(S.mine?.kinds || []);
+  const all = S.info.classes.map((c) => ({ ...c, st: classState(c) })).sort((a, b) => a.st.rank - b.st.rank || a.starts.localeCompare(b.starts));
+  const row = (c) => {
+    const j = mine.has(c.id);
+    const b = h('button', { class: `btn sm ${j ? 'ghost' : 'primary'}`, onClick: (e) => toggleClass(c, j, e.currentTarget) }, j ? 'Joined ✓' : 'Join');
+    return h('article', { class: `ticket k-${c.kind} ${c.st.live ? 'live' : ''}` },
+      h('div', { class: 'ticket-top' }, h('div', { class: 'ticket-ic' }, icon(KIND[c.kind].ic, 22)),
+        h('div', { class: 'grow' }, h('h4', {}, c.name), h('p', { class: 'muted' }, `${fmtDays(c.days)} · ${fmtRange(c.starts, c.ends)}`)),
+        h('span', { class: `status ${c.st.live ? 'live' : 'upcoming'}` }, c.st.label)), h('div', { class: 'row end' }, b));
+  };
+  const live = all.filter((c) => c.st.live);
+  return h('div', { class: 'stack lg' },
+    h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'My interests'), h('span', { class: 'muted' }, 'tap to change')),
+      h('div', { class: 'chips' }, ['art', 'music', 'dance'].map((k) => h('button', { class: `chip btn-chip k-${k} ${kinds.has(k) ? 'on' : ''}`, 'aria-pressed': kinds.has(k), onClick: () => toggleInterest(k) }, icon(KIND[k].ic, 14), KIND[k].label))),
+      h('p', { class: 'fine' }, 'We use this to plan new batches. Joining a class below also counts.')),
+    live.length ? h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Live right now')), h('div', { class: 'stack' }, live.map(row))) : null,
+    h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'All classes'), h('span', { class: 'muted' }, `${all.length} available`)),
+      all.length ? h('div', { class: 'stack' }, all.filter((c) => !c.st.live).map(row)) : h('p', { class: 'muted' }, 'No classes scheduled yet — tell us your interest above.')));
 }
 
 // ═════════════════════════ earn ═════════════════════════
@@ -464,7 +516,7 @@ function meView() {
       me.classes.length ? h('div', { class: 'chips' }, me.classes.map((c) => h('span', { class: `chip k-${c.kind}` }, icon(KIND[c.kind].ic, 14), c.name))) : h('p', { class: 'muted' }, 'No classes picked yet.')),
     h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Coin history')),
       !S.history ? h('div', { class: 'skel-wrap' }, [1, 2, 3].map(() => h('div', { class: 'skel' }))) : S.history.rows.length ? h('div', { class: 'card list' }, S.history.rows.map(ledgerRow)) : emptyState({ ic: 'sparkle', title: 'No coins yet', text: 'Attend a class to earn your first coins.' })),
-    h('button', { class: 'btn ghost block', onClick: async () => { if (await confirmSheet({ title: 'Sign out?', sub: 'You can sign back in with your name and number.', confirm: 'Sign out' })) { student.clear(); S.me = S.tasks = S.rewards = S.history = null; S.shownBalance = null; history.replaceState(null, '', '#/'); loginView(); } } }, icon('logout', 18), 'Sign out'),
+    h('button', { class: 'btn ghost block', onClick: async () => { if (await confirmSheet({ title: 'Sign out?', sub: 'You can sign back in with your name and number.', confirm: 'Sign out' })) { student.clear(); S.me = S.tasks = S.rewards = S.history = S.info = S.mine = null; S.shownBalance = null; history.replaceState(null, '', '#/'); loginView(); } } }, icon('logout', 18), 'Sign out'),
     h('p', { class: 'fine center' }, 'Udayan Art & Music Avenue · Solus, Hiranandani Estate, Thane West'));
 }
 
