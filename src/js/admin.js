@@ -2,12 +2,16 @@
 import { rpc, admin } from './api.js';
 import { h, mount, icon, toast, haptic, fmtTime, fmtRange, initials } from './ui.js';
 
-const A = { data: null, sel: null, busy: new Set() };
+const A = { data: null, sel: null, view: 'due', busy: new Set() };
+// classes show up on the desk this long before they start, and stay a while after they end
+export const LEAD_MIN = 180, TAIL_MIN = 60;
+const toMin = (t) => { const [a, b] = String(t).split(':'); return (+a) * 60 + (+b); };
+export const dueClasses = (d) => { const n = toMin(d.now); return d.classes.filter((c) => (n >= toMin(c.starts) - LEAD_MIN && n <= toMin(c.ends) + TAIL_MIN) || c.students.some((x) => x.state === 'pending')); };
 let root, alive = true, timer;
 const hue = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
 
 export async function renderAdmin(el) {
-  root = el; alive = true; A.data = null; A.sel = null;
+  root = el; alive = true; A.data = null; A.sel = null; A.view = 'due';
   const onUnauth = () => { admin.clear(); if (alive) loginView(); };
   window.addEventListener('ud:unauthorized', onUnauth);
   if (!admin.token) loginView(); else { draw(); load(); }
@@ -84,14 +88,27 @@ function draw(quiet = false) {
   if (!d) body = h('div', { class: 'skel-wrap' }, [1, 2, 3].map(() => h('div', { class: 'skel tall' })));
   else if (!d.classes.length) body = h('div', { class: 'card pad center' }, h('p', { class: 'muted' }, 'No classes scheduled today.'));
   else {
-    const c = d.classes.find((x) => x.id === A.sel) || d.classes[0];
-    const n = (k) => c.students.filter((s) => s.state === k).length;
-    body = h('div', { class: 'stack' },
-      h('div', { class: 'chips adm-tabs' }, d.classes.map((x) => h('button', { class: `chip btn-chip k-${x.kind} ${x.id === c.id ? 'on' : ''}`, onClick: () => { A.sel = x.id; draw(); } }, x.name, h('b', {}, fmtTime(x.starts))))),
-      h('div', { class: 'card pad adm-sum' }, h('div', {}, h('b', {}, c.name), h('small', { class: 'muted' }, ` ${fmtRange(c.starts, c.ends)} · ${c.status.state === 'live' ? 'Live now' : c.status.state === 'upcoming' ? 'Starts soon' : 'Ended'}`)),
-        h('div', { class: 'adm-counts' }, h('span', { class: 'ok' }, h('b', {}, n('present')), ' present'), h('span', { class: 'wt' }, h('b', {}, n('pending')), ' waiting'), h('span', { class: 'no' }, h('b', {}, n('absent')), ' absent'), h('span', {}, h('b', {}, c.students.length - n('present') - n('pending') - n('absent')), ' not marked'))),
-      c.students.length ? h('div', { class: 'card list' }, [...c.students].sort((a, b) => (a.state === 'pending' ? 0 : 1) - (b.state === 'pending' ? 0 : 1) || a.name.localeCompare(b.name)).map((s) => row(c, s))) : h('p', { class: 'muted pad' }, 'No students in this class yet.'),
-      h('p', { class: 'fine center' }, 'Tick ✓ for students who are really here. Coins are added to their wallet when you confirm. This list refreshes by itself.'));
+    const due = dueClasses(d);
+    const tabs = h('div', { class: 'chips adm-modes' },
+      h('button', { class: `chip btn-chip ${A.view === 'due' ? 'on' : ''}`, id: 'adm-due', onClick: () => { A.view = 'due'; draw(); } }, 'Due now', h('b', {}, String(due.length))),
+      h('button', { class: `chip btn-chip ${A.view === 'all' ? 'on' : ''}`, id: 'adm-all', onClick: () => { A.view = 'all'; draw(); } }, 'All today', h('b', {}, String(d.classes.length))));
+    const counts = (list) => { const k = (st) => list.filter((s) => s.state === st).length; return h('div', { class: 'adm-counts' }, h('span', { class: 'ok' }, h('b', {}, k('present')), ' present'), h('span', { class: 'wt' }, h('b', {}, k('pending')), ' waiting'), h('span', { class: 'no' }, h('b', {}, k('absent')), ' absent'), h('span', {}, h('b', {}, list.length - k('present') - k('pending') - k('absent')), ' not marked')); };
+    const stat = (c) => c.status.state === 'live' ? 'Live now' : c.status.state === 'upcoming' ? 'Starts soon' : 'Ended';
+    const roster = (c) => c.students.length ? h('div', { class: 'card list' }, [...c.students].sort((a, b) => (a.state === 'pending' ? 0 : 1) - (b.state === 'pending' ? 0 : 1) || a.name.localeCompare(b.name)).map((s) => row(c, s))) : h('p', { class: 'muted pad' }, 'No students in this class yet.');
+    const fine = h('p', { class: 'fine center' }, 'Tick ✓ for students who are really here. Coins are added to their wallet when you confirm. This list refreshes by itself.');
+    if (A.view === 'due') {
+      const next = d.classes.find((c) => toMin(c.starts) > toMin(d.now));
+      body = h('div', { class: 'stack' }, tabs,
+        due.length ? h('div', { class: 'card pad adm-sum' }, h('div', {}, h('b', {}, `${due.length} class${due.length > 1 ? 'es' : ''} · ${due.reduce((a, c) => a + c.students.length, 0)} students`), h('small', { class: 'muted' }, ` appear ${LEAD_MIN / 60} hours before start`)), counts(due.flatMap((c) => c.students)))
+          : h('div', { class: 'card pad center' }, h('p', { class: 'muted' }, next ? `Nothing in the next ${LEAD_MIN / 60} hours. Next: ${next.name} at ${fmtTime(next.starts)}.` : 'No more classes due today.'), h('button', { class: 'linkbtn', onClick: () => { A.view = 'all'; draw(); } }, 'See all of today')),
+        due.map((c) => h('section', { class: 'adm-class', 'data-class': c.name }, h('div', { class: 'adm-class-h' }, h('span', { class: `dot k-${c.kind}` }), h('b', {}, c.name), h('small', { class: 'muted' }, ` ${fmtRange(c.starts, c.ends)} · ${stat(c)}`)), roster(c))), due.length ? fine : null);
+    } else {
+      const c = d.classes.find((x) => x.id === A.sel) || d.classes[0];
+      body = h('div', { class: 'stack' }, tabs,
+        h('div', { class: 'chips adm-tabs' }, d.classes.map((x) => h('button', { class: `chip btn-chip k-${x.kind} ${x.id === c.id ? 'on' : ''}`, onClick: () => { A.sel = x.id; draw(); } }, x.name, h('b', {}, fmtTime(x.starts))))),
+        h('div', { class: 'card pad adm-sum' }, h('div', {}, h('b', {}, c.name), h('small', { class: 'muted' }, ` ${fmtRange(c.starts, c.ends)} · ${stat(c)}`)), counts(c.students)),
+        roster(c), fine);
+    }
   }
   const sc = quiet ? window.scrollY : 0;
   mount(root, h('div', { class: 'adm' }, top, body));

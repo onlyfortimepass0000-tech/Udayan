@@ -359,7 +359,7 @@ async function pickClasses() {
 
 // ═════════════════════════ classes ═════════════════════════
 async function loadClasses() {
-  try { [S.info, S.mine] = await Promise.all([rpc('udayan_public_info'), rpc('udayan_my_interests', { p_token: student.token })]); if (tab === 'classes') draw(); } catch (e) { toast(e.message); }
+  try { [S.info, S.mine] = await Promise.all([rpc('udayan_public_info'), rpc('udayan_my_interests', { p_token: student.token })]); if (tab === 'classes' || tab === 'play') draw(); } catch (e) { toast(e.message); }
 }
 function istNow() {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(S.me?.now || Date.now())).map((x) => [x.type, x.value]));
