@@ -12,7 +12,7 @@ const TABS = [
 ];
 const KIND = { art: 'brush', music: 'music', dance: 'dance' };
 
-const O = { fb: null, efb: null, efbDay: 0, admin: null, people: null, demand: null, seg: 'students', tab: 'today', day: null, att: null, tasks: null, students: null, crowd: null, leads: null, leadQ: '', leadOffset: 0, vouchers: null, settings: null, filter: 'all', q: '', defaultPin: false };
+const O = { leadScope: 'event', fb: null, efb: null, efbDay: 0, admin: null, people: null, demand: null, seg: 'students', tab: 'today', day: null, att: null, tasks: null, students: null, crowd: null, leads: null, leadQ: '', leadOffset: 0, vouchers: null, settings: null, filter: 'all', q: '', defaultPin: false };
 let root, alive = true, timer;
 
 export async function renderOwner(el, route) {
@@ -69,7 +69,7 @@ async function load(t, quiet = false) {
     if (t === 'today') O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: O.day });
     if (t === 'tasks') { [O.tasks, O.settings] = await Promise.all([rpc('udayan_o_tasks', { p_token: T() }), O.settings || rpc('udayan_o_settings', { p_token: T() })]); }
     if (t === 'students') [O.students, O.people, O.demand, O.fb] = await Promise.all([rpc('udayan_o_students', { p_token: T() }), rpc('udayan_o_people', { p_token: T() }), rpc('udayan_o_demand', { p_token: T() }), rpc('udayan_o_feedback', { p_token: T() })]);
-    if (t === 'crowd') { [O.crowd, O.leads, O.efb] = await Promise.all([rpc('udayan_o_crowd', { p_token: T() }), rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0 }), rpc('udayan_o_event_feedback', { p_token: T(), p_days_ago: O.efbDay })]); O.leadOffset = 0; }
+    if (t === 'crowd') { [O.crowd, O.leads, O.efb] = await Promise.all([rpc('udayan_o_crowd', { p_token: T() }), rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0, p_scope: O.leadScope }), rpc('udayan_o_event_feedback', { p_token: T(), p_days_ago: O.efbDay })]); O.leadOffset = 0; }
     if (t === 'rewards') O.vouchers = await rpc('udayan_o_vouchers', { p_token: T() });
     if (t === 'settings') [O.settings, O.admin] = await Promise.all([rpc('udayan_o_settings', { p_token: T() }), rpc('udayan_o_admin_status', { p_token: T() })]);
     if (O.tab === t || t === 'today') { if (O.tab === t) draw(quiet); }
@@ -102,6 +102,17 @@ function draw(quiet = false) {
 }
 
 const loading = () => h('div', { class: 'skel-wrap' }, [1, 2, 3].map(() => h('div', { class: 'skel tall' })));
+
+async function downloadLeads() {
+  try {
+    const r = await rpc('udayan_o_leads_export', { p_token: T(), p_scope: O.leadScope });
+    const esc = (v) => { v = String(v ?? ''); if (/^[=+\-@]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const rows = [['Name', 'Phone', 'Event', 'Musician', 'Game result', 'Checked in (IST)', 'Already a student'], ...r.rows.map((x) => [x.name, x.phone, x.show, x.artist, x.result, String(x.at).replace('T', ' ').slice(0, 16), x.student ? 'yes' : 'no'])];
+    const blob = new Blob(['\ufeff' + rows.map((x) => x.map(esc).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = h('a', { href: URL.createObjectURL(blob), download: `udayan-${O.leadScope === 'event' ? 'event-guests' : 'contacts'}-${new Date().toISOString().slice(0, 10)}.csv` });
+    document.body.append(a); a.click(); a.remove(); toast(`${r.rows.length} rows downloaded`, 'win');
+  } catch (e) { toast(e.message, 'warn'); }
+}
 const secHead = (title, right) => h('div', { class: 'sec-head' }, h('h3', {}, title), right);
 
 // ═════════════════════════ attendance ═════════════════════════
@@ -327,10 +338,11 @@ function crowdView() {
     eventFeedback(),
     h('div', { class: 'crowd-grid' },
     h('div', { class: 'stack lg' }, shows.length ? shows.map(showCard) : emptyState({ ic: 'mic', title: 'No show nights yet', text: 'Create one, add the musicians, print their QR codes — done.' })),
-    h('section', { class: 'contacts-col' }, secHead('All contacts'),
-      (() => { const q = h('input', { class: 'input search', type: 'search', placeholder: 'Search name or number', value: O.leadQ, 'aria-label': 'Search contacts' }); q.onchange = async () => { O.leadQ = q.value; O.leads = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0 }); O.leadOffset = 0; draw(true); }; return q; })(),
+    h('section', { class: 'contacts-col' }, secHead(O.leadScope === 'event' ? 'Event guests' : 'All contacts', h('button', { class: 'linkbtn', onClick: downloadLeads }, icon('share', 14), ' Download CSV')),
+      h('div', { class: 'chips' }, [['event', 'Event guests (not students)'], ['all', 'Everyone']].map(([k, lab]) => h('button', { class: `chip btn-chip ${O.leadScope === k ? 'on' : ''}`, onClick: async () => { O.leadScope = k; O.leads = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0, p_scope: O.leadScope }); O.leadOffset = 0; draw(true); } }, lab))),
+      (() => { const q = h('input', { class: 'input search', type: 'search', placeholder: 'Search name or number', value: O.leadQ, 'aria-label': 'Search contacts' }); q.onchange = async () => { O.leadQ = q.value; O.leads = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0, p_scope: O.leadScope }); O.leadOffset = 0; draw(true); }; return q; })(),
       O.leads?.rows.length ? h('div', { class: 'card list' }, O.leads.rows.map(leadRow)) : h('p', { class: 'muted pad' }, 'No contacts yet.'),
-      O.leads && O.leads.rows.length < O.leads.total ? h('button', { class: 'btn ghost block', onClick: async () => { O.leadOffset += 40; const more = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: O.leadOffset }); O.leads.rows.push(...more.rows); draw(true); } }, `Show more (${O.leads.total - O.leads.rows.length} left)`) : null)));
+      O.leads && O.leads.rows.length < O.leads.total ? h('button', { class: 'btn ghost block', onClick: async () => { O.leadOffset += 40; const more = await rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: O.leadOffset, p_scope: O.leadScope }); O.leads.rows.push(...more.rows); draw(true); } }, `Show more (${O.leads.total - O.leads.rows.length} left)`) : null)));
 }
 
 function eventFeedback() {
