@@ -21,7 +21,7 @@ export function playQuiz(kind, onDone, firstName = '') {
 
   const draw = () => {
     const view = st.step === 'intro' ? intro() : st.step === 'q' ? question() : result();
-    mount(back, h('div', { class: `show step-${st.step}` }, h('div', { class: 'stage-lights', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('div', { class: 'grain', 'aria-hidden': 'true' }),
+    mount(back, h('div', { class: `show step-${st.step} k-${kind}` }, h('div', { class: 'stage-lights', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('div', { class: 'grain', 'aria-hidden': 'true' }),
       h('header', { class: 'show-top' }, h('img', { src: '/assets/logo-light.png', alt: 'Udayan', height: 34, style: { height: '34px', width: 'auto' } }),
         h('button', { class: 'game-x', 'aria-label': 'Close game', onClick: close }, icon('x', 20))), view));
   };

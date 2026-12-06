@@ -37,7 +37,7 @@ export async function rpc(fn, params = {}) {
 }
 
 // ───────── sessions ─────────
-const S = 'ud.student', O = 'ud.owner';
+const S = 'ud.student', O = 'ud.owner', A = 'ud.admin';
 export const student = {
   get token() { return localStorage.getItem(S); },
   set: (t) => localStorage.setItem(S, t),
@@ -47,6 +47,11 @@ export const owner = {
   get token() { return localStorage.getItem(O); },
   set: (t) => localStorage.setItem(O, t),
   clear: () => localStorage.removeItem(O),
+};
+export const admin = {
+  get token() { return sessionStorage.getItem(A); },
+  set: (t) => sessionStorage.setItem(A, t),
+  clear: () => sessionStorage.removeItem(A),
 };
 export const remember = {
   get: () => { try { return JSON.parse(localStorage.getItem('ud.last') || '{}'); } catch { return {}; } },
