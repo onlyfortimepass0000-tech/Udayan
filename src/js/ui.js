@@ -144,9 +144,9 @@ export function toast(msg, kind = '') {
   t.className = `toast ${kind}`;
   t.replaceChildren(msg);
   void t.offsetWidth;
-  t.classList.add('show');
+  t.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 3200);
 }
 
 // ───────── bottom sheet / modal ─────────
