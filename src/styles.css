@@ -397,3 +397,5 @@ body[data-mode=admin] { background: #F3EDE1; }
 .stars { color: #f2a30f; letter-spacing: 1px; font-size: 13px; } .stars i { color: rgba(23,18,14,.18); font-style: normal; } .fbline { display: block; margin-top: 2px; } hr.hair { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 
 .owner-links { display: flex; justify-content: center; gap: 22px; flex-wrap: wrap; } .owner-links .owner-link { margin-top: 22px; }
+
+.adm-modes { margin-bottom: 4px; } .adm-modes .chip b { margin-left: 6px; opacity: .7; } .adm-class { display: flex; flex-direction: column; gap: 8px; } .adm-class-h { display: flex; align-items: baseline; gap: 8px; padding: 6px 4px 0; flex-wrap: wrap; } .adm-class-h .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gold, #c9a24b); align-self: center; }
