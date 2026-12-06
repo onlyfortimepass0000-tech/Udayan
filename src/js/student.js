@@ -127,7 +127,7 @@ function loginView() {
       h('h1', { class: 'display' }, 'Every class ', h('em', {}, 'counts.')),
       h('p', { class: 'lede' }, 'Show up, earn coins, unlock candles, creative gifts and discounts on your fees.')),
     h('div', { class: 'login-card' }, h('h2', {}, 'Sign in to your wallet'), form),
-    h('a', { class: 'owner-link', href: '#/owner' }, icon('lock', 14), 'Studio owner')));
+    h('div', { class: 'owner-links' }, h('a', { class: 'owner-link', href: '#/owner' }, icon('lock', 14), 'Studio owner'), h('a', { class: 'owner-link', href: '#/admin' }, icon('lock', 14), 'Front desk'))));
 }
 
 async function classStep(nm, ph) {
