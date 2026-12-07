@@ -40,6 +40,7 @@ async function boot() {
     if (!terms.accepted) await termsGate(terms.text);
     draw();
     loadClasses(); loadGames(); // warm the Classes and Play tabs so they open instantly
+    setTimeout(welcomeFeedback, 900);
     clearInterval(poll);
     poll = setInterval(refreshQuiet, 30000);
     setTimeout(checkFeedback, 1500);
@@ -85,6 +86,32 @@ function feedbackSheet(c, key) {
     err.textContent = ''; if (!stars) { err.textContent = 'Tap a star rating first.'; return; }
     send.disabled = true;
     try { const r = await rpc('udayan_feedback_submit', { p_token: student.token, p_class_id: c.class_id, p_stars: stars, p_comment: note.value }); if (!r.ok) { err.textContent = r.message; send.disabled = false; return; } sessionStorage.setItem(key, '1'); close(); toast('Thanks for the feedback!', 'win'); } catch (e) { err.textContent = e.message; send.disabled = false; }
+  };
+}
+
+// A brand-new account is asked once how the app feels so far (stars + one line). Skippable; never asked again after answering or skipping.
+let wfbBusy = false;
+async function welcomeFeedback() {
+  if (wfbBusy || !alive || !student.token || document.querySelector('.sheet-back')) return;
+  wfbBusy = true;
+  try {
+    const st = await rpc('udayan_welcome_feedback_status', { p_token: student.token });
+    if (!st.pending || document.querySelector('.sheet-back')) { wfbBusy = false; return; }
+  } catch { wfbBusy = false; return; }
+  let stars = 0;
+  const row = h('div', { class: 'fb-stars', role: 'radiogroup', 'aria-label': 'Rating' });
+  const paint = () => row.replaceChildren(...[1, 2, 3, 4, 5].map((n) => h('button', { type: 'button', class: n <= stars ? 'on' : '', role: 'radio', 'aria-checked': n === stars, 'aria-label': `${n} star${n > 1 ? 's' : ''}`, onClick: () => { stars = n; haptic(8); paint(); } }, '★')));
+  paint();
+  const note = h('textarea', { class: 'input', rows: 2, maxlength: 500, placeholder: 'What do you think so far? (optional)', 'aria-label': 'Comment' });
+  const err = h('p', { class: 'form-err', role: 'alert' });
+  const send = h('button', { class: 'btn primary block lg' }, 'Send');
+  let done = false;
+  const close = sheet({ title: 'How does Udayan feel so far?', sub: 'You just joined — tell us what you think of the app. Takes 5 seconds.', onClose: () => { wfbBusy = false; if (!done) rpc('udayan_welcome_feedback', { p_token: student.token, p_skip: true }).catch(() => {}); },
+    body: h('div', { class: 'stack fbk-pop' }, row, note, err, send, h('button', { class: 'linkbtn center', onClick: () => close() }, 'Not now')) });
+  send.onclick = async () => {
+    err.textContent = ''; if (!stars) { err.textContent = 'Tap a star rating first.'; return; }
+    send.disabled = true;
+    try { const r = await rpc('udayan_welcome_feedback', { p_token: student.token, p_stars: stars, p_comment: note.value }); if (!r.ok) { err.textContent = r.message; send.disabled = false; return; } done = true; close(); toast('Thanks for the feedback!', 'win'); } catch (e) { err.textContent = e.message; send.disabled = false; }
   };
 }
 async function refreshQuiet() {
@@ -180,7 +207,7 @@ function welcome(name) {
     h('p', { class: 'eyebrow' }, 'Welcome to Udayan'),
     h('h2', { class: 'display sm' }, `${name.split(' ')[0]}, here’s ` , h('em', {}, '20 coins')),
     h('p', { class: 'lede' }, 'Your first coins are on us. Earn more every time you attend a class.'),
-    h('button', { class: 'btn primary block lg', onClick: () => { close(); go('home'); } }, 'Open my wallet')), onClose: () => draw() });
+    h('button', { class: 'btn primary block lg', onClick: () => { close(); go('home'); } }, 'Open my wallet')), onClose: () => { draw(); setTimeout(welcomeFeedback, 700); } });
   setTimeout(() => confetti($('.welcome-coin'), 36), 250);
   haptic(20);
 }

@@ -103,14 +103,18 @@ function draw(quiet = false) {
 
 const loading = () => h('div', { class: 'skel-wrap' }, [1, 2, 3].map(() => h('div', { class: 'skel tall' })));
 
+function csvDownload(rows, name) {
+  const esc = (v) => { v = String(v ?? ''); if (/^[=+\-@]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const blob = new Blob(['\ufeff' + rows.map((x) => x.map(esc).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); a.remove();
+}
 async function downloadLeads() {
   try {
     const r = await rpc('udayan_o_leads_export', { p_token: T(), p_scope: O.leadScope });
-    const esc = (v) => { v = String(v ?? ''); if (/^[=+\-@]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    const rows = [['Name', 'Phone', 'Event', 'Musician', 'Game result', 'Checked in (IST)', 'Already a student'], ...r.rows.map((x) => [x.name, x.phone, x.show, x.artist, x.result, String(x.at).replace('T', ' ').slice(0, 16), x.student ? 'yes' : 'no'])];
-    const blob = new Blob(['\ufeff' + rows.map((x) => x.map(esc).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
-    const a = h('a', { href: URL.createObjectURL(blob), download: `udayan-${O.leadScope === 'event' ? 'event-guests' : 'contacts'}-${new Date().toISOString().slice(0, 10)}.csv` });
-    document.body.append(a); a.click(); a.remove(); toast(`${r.rows.length} rows downloaded`, 'win');
+    csvDownload([['Name', 'Phone', 'Event', 'Musician', 'Game result', 'Checked in (IST)', 'Already a student'], ...r.rows.map((x) => [x.name, x.phone, x.show, x.artist, x.result, String(x.at).replace('T', ' ').slice(0, 16), x.student ? 'yes' : 'no'])],
+      `udayan-${O.leadScope === 'event' ? 'event-guests' : 'contacts'}-${new Date().toISOString().slice(0, 10)}.csv`);
+    toast(`${r.rows.length} rows downloaded`, 'win');
   } catch (e) { toast(e.message, 'warn'); }
 }
 const secHead = (title, right) => h('div', { class: 'sec-head' }, h('h3', {}, title), right);
@@ -287,7 +291,11 @@ function feedbackView() {
         h('div', { class: 'grow' }, h('b', {}, s.name, ' ', stars(s.avg), h('small', { class: 'muted' }, ` ${s.avg} · ${s.n}`)),
           s.rows.map((r) => h('small', { class: 'muted fbline' }, `${r.class || 'Class'} · ${'★'.repeat(r.stars)}${r.comment ? ' · “' + r.comment + '”' : ''}`))),
         s.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${s.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${s.name}` }, icon('whatsapp', 18))))))
-      : h('div', { class: 'card pad' }, h('p', { class: 'muted' }, 'Students in a class get a 1–5 star popup 15 minutes after it ends. Their answers show up here, per student.')));
+      : h('div', { class: 'card pad' }, h('p', { class: 'muted' }, 'Students in a class get a 1–5 star popup 15 minutes after it ends. Their answers show up here, per student.')),
+    f.welcome_count ? h('div', { class: 'stack' }, secHead('New-account feedback', h('span', { class: 'muted' }, `${f.welcome_avg} ★ · ${f.welcome_count} ${f.welcome_count === 1 ? 'reply' : 'replies'}`)),
+      h('div', { class: 'card list' }, f.welcome.map((w) => h('div', { class: 'srow fbrow' }, h('i', { class: 'av', style: { '--h': hue(w.name) } }, initials(w.name)),
+        h('div', { class: 'grow' }, h('b', {}, w.name, ' ', stars(w.stars)), h('small', { class: 'muted fbline' }, w.comment ? `“${w.comment}”` : 'No comment')),
+        w.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${w.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${w.name}` }, icon('whatsapp', 18)))))) : null);
 }
 
 function demandView() {
@@ -358,11 +366,39 @@ function eventFeedback() {
     todo.length ? h('p', { class: 'fine' }, `${todo.length} waiting for a feedback message — tap Ask to open WhatsApp with the message and link ready.`) : null);
 }
 
+
+const istTime = (t) => new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+async function showAttendance(s) {
+  const body = h('div', { class: 'stack' }, h('div', { class: 'skel tall' }), h('div', { class: 'skel' }));
+  sheet({ title: s.title, sub: 'Event attendance — everyone who entered their name and number', body, wide: true });
+  try {
+    const r = await rpc('udayan_o_show_attendance', { p_token: T(), p_show_id: s.id });
+    if (!r.ok) { mount(body, h('p', { class: 'muted' }, r.message)); return; }
+    const list = h('div', { class: 'card list att-list' });
+    const paint = (q = '') => {
+      const k = q.trim().toLowerCase();
+      const rows = r.rows.map((x, i) => ({ ...x, n: i + 1 })).filter((x) => !k || x.name.toLowerCase().includes(k) || x.phone.includes(k));
+      list.replaceChildren(...(rows.length ? rows.map((x) => h('div', { class: 'srow' }, h('span', { class: 'att-n' }, String(x.n)), h('i', { class: 'av', style: { '--h': hue(x.name) } }, initials(x.name)),
+        h('div', { class: 'grow' }, h('b', {}, x.name, x.student ? h('em', { class: 'demo-tag ok' }, 'student') : null), h('small', { class: 'muted' }, `${x.demo ? '+91 ••••• •••••' : prettyPhone(x.phone)} · ${istTime(x.at)}${x.artist ? ' · ' + x.artist : ''}${x.result ? ' · played' : ''}`)),
+        x.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${x.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${x.name}` }, icon('whatsapp', 18)))) : [h('p', { class: 'muted pad' }, r.rows.length ? 'No match.' : 'Nobody has checked in for this event yet.')]));
+    };
+    const search = h('input', { class: 'input search', type: 'search', placeholder: 'Search name or number', 'aria-label': 'Search attendees' });
+    search.oninput = () => paint(search.value);
+    paint();
+    mount(body, h('div', { class: 'stack' },
+      h('div', { class: 'kpis four' }, kpi('Checked in', r.total, 'users'), kpi('Played the game', r.played, 'game'), kpi('Already students', r.students, 'check'), kpi('New people', r.total - r.students, 'user')),
+      r.by_artist.length > 1 ? h('div', { class: 'chips' }, r.by_artist.map((a) => h('span', { class: 'chip' }, `${a.name} · ${a.count}`))) : null,
+      h('div', { class: 'row gap' }, search, h('button', { class: 'btn ghost', onClick: () => { csvDownload([['#', 'Name', 'Phone', 'Checked in (IST)', 'Musician', 'Played game', 'Already a student'], ...r.rows.map((x, i) => [i + 1, x.name, x.phone, new Date(x.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), x.artist || '', x.result ? 'yes' : 'no', x.student ? 'yes' : 'no'])], `udayan-attendance-${r.show.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.csv`); toast(`${r.rows.length} rows downloaded`, 'win'); } }, icon('share', 16), 'CSV')),
+      list));
+  } catch (e) { mount(body, h('p', { class: 'muted' }, e.message)); }
+}
+
 function showCard(s) {
   const max = Math.max(1, ...s.artists.map((a) => a.count));
   return h('section', { class: 'card pad show-card' },
-    h('div', { class: 'row between' }, h('div', {}, h('h3', {}, s.title, s.demo ? h('em', { class: 'demo-tag' }, 'sample') : null), h('p', { class: 'muted' }, `${s.date ? fmtDate(s.date, { weekday: 'short', day: 'numeric', month: 'short' }) : 'No date'} · ${s.kind === 'art' ? 'Art show' : 'Music night'} · ${s.total} entries`)),
+    h('div', { class: 'row between' }, h('div', {}, h('h3', {}, s.title, s.demo ? h('em', { class: 'demo-tag' }, 'sample') : null), h('p', { class: 'muted' }, `${s.date ? fmtDate(s.date, { weekday: 'short', day: 'numeric', month: 'short' }) : 'No date'} · ${s.kind === 'art' ? 'Art show' : 'Music night'} · ${s.total} checked in`)),
       h('div', { class: 'row gap' }, h('button', { class: 'icon-btn', 'aria-label': 'Add musician', onClick: () => addArtistSheet(s) }, icon('plus', 18)), h('button', { class: 'icon-btn deny', 'aria-label': 'Delete show night', onClick: () => delShow(s) }, icon('trash', 18)))),
+    h('button', { class: 'btn ink block att-btn', onClick: () => showAttendance(s) }, icon('users', 18), `Attendance · ${s.total} checked in`, icon('arrow', 16)),
     h('div', { class: 'leader' }, s.artists.map((a, i) => h('div', { class: `lrow ${i === 0 && a.count ? 'first' : ''}` },
       h('span', { class: 'rank' }, i === 0 && a.count ? icon('trophy', 16) : i + 1),
       h('div', { class: 'grow' }, h('div', { class: 'row between' }, h('b', {}, a.name), h('span', { class: 'lcount' }, h('b', {}, a.count), ' contacts')),

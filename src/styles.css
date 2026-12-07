@@ -402,3 +402,12 @@ body[data-mode=admin] { background: #F3EDE1; }
 
 .sec-head { flex-wrap: wrap; row-gap: 4px; } .sec-head h3 { white-space: nowrap; } .sec-head .muted { font-size: 13px; text-align: right; }
 .banner .grow { line-height: 1.4; } .banner small { font-size: inherit; display: inline; }
+
+/* bottom bar: six equal slots, one line labels */
+.tabbar { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; padding: 6px; width: min(460px, calc(100% - 16px)); }
+.tab { min-width: 0; padding: 8px 0 7px; gap: 3px; font-size: 10.5px; letter-spacing: -.01em; line-height: 1.1; justify-content: center; }
+.tab span { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.tab .ico { width: 21px; height: 21px; flex: none; }
+@media (max-width: 360px) { .tab { font-size: 9.5px; } .tab .ico { width: 19px; height: 19px; } }
+
+.att-btn { margin: 12px 0 4px; justify-content: center; gap: 8px; } .att-n { width: 26px; text-align: right; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; flex: none; } .att-list { max-height: 52dvh; overflow-y: auto; }
