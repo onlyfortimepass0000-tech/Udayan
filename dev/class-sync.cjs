@@ -10,7 +10,7 @@ const B = process.env.BASE || 'http://localhost:5173';
   await p.goto(B + '/#/'); await p.fill('#f-name', 'Sync Kid'); await p.fill('#f-phone', '98000 77712'); await p.click('button:has-text("Continue")');
   await p.waitForSelector('.picker'); await p.click('button:has-text("Create my wallet")');
   await p.waitForSelector('.terms'); await p.check('#terms-ok'); await p.click('.terms .btn.primary');
-  await p.waitForSelector('.welcome-coin'); await p.click('button:has-text("Open my wallet")').catch(() => {}); await p.waitForSelector('.tabbar');
+  await p.waitForSelector('.welcome-coin'); await p.click('button:has-text("Open my wallet")').catch(() => {}); await p.waitForSelector('.fbk-pop', { timeout: 8000 }); await p.click('button:has-text("Not now")'); await p.waitForSelector('.fbk-pop', { state: 'detached' }); await p.waitForSelector('.tabbar');
   const tap = (sel) => p.locator(sel).first().evaluate((e) => e.click());
   const tab = (t) => p.click(`.tabbar button:has-text("${t}")`);
   const games = async () => (await p.$$eval('.game-card h4', (e) => e.map((x) => x.textContent))).join('|');

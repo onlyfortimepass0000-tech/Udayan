@@ -62,6 +62,7 @@ const log = (m) => console.log(`  ✓ ${m}`);
   await settle(700);
   await shot('student-welcome');
   await page.click('button:has-text("Open my wallet")');
+  await page.waitForSelector('.fbk-pop', { timeout: 8000 }); await page.click('button:has-text("Not now")'); await page.waitForSelector('.fbk-pop', { state: 'detached' }); // new-account feedback popup
   await page.waitForSelector('.wallet');
   await settle(1200);
   assert.equal((await page.textContent('#pill-num')).trim(), '20');
