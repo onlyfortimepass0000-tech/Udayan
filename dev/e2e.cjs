@@ -148,11 +148,13 @@ const log = (m) => console.log(`  ✓ ${m}`);
   log('game played → +25 coins, result saved');
 
   await page.click('.tab:has-text("Rewards")');
-  await page.waitForSelector('.reward');
+  await page.waitForSelector('.loy-card');
   await settle(500);
   await shot('student-rewards');
-  assert.equal(await page.locator('.reward .btn:has-text("Redeem")').count(), 0);
-  log('nothing redeemable at 175 coins');
+  assert.equal(await page.locator('.loy-card').count(), 3, 'art, music and dance loyalty cards');
+  assert.equal(await page.locator('.reward, .ribbon').count(), 0, 'no coin-spend rewards or Year-2 card');
+  assert.ok(!/candle|Year-2/i.test(await page.innerText('.app')), 'no candle / Year-2 wording');
+  log('rewards tab shows the 6-month / 1-year loyalty cards only');
 
   await page.click('.tab:has(span:text-is("Me"))');
   await page.waitForSelector('.profile');
@@ -298,7 +300,7 @@ const log = (m) => console.log(`  ✓ ${m}`);
   await settle(800);
   await shot('owner-crowd-sample');
   await page.click('.o-tabbar .ot:has-text("Voucher")');
-  await page.waitForSelector('.voucher-o');
+  await page.waitForSelector('.loy-row'); // coin-spend rewards are retired; the owner edits loyalty rewards here
   await shot('owner-vouchers');
 
   // desktop owner view

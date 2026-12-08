@@ -19,7 +19,6 @@ const LEVELS = [
 const COINS = { attend: 50, streak: 100, game: 25, welcome: 100 };   // 5 coins = ₹1
 const rupees = (c) => '≈ ₹' + num(Math.round(c / 5));
 const TASK_IC = { instagram: 'instagram', star: 'star', camera: 'camera', friends: 'friends', spark: 'sparkle' };
-const REWARD_IC = { candle: 'candle', ticket: 'ticket', gift: 'gift', crown: 'crown' };
 
 const S = { loyalty: null, att: { rows: [], rejected: [], excused: [] }, info: null, mine: null, me: null, tasks: null, games: null, rewards: null, history: null, shownBalance: null, sig: '' };
 let root, tab = 'home', poll, alive = true;
@@ -158,7 +157,7 @@ function loginView() {
       h('img', { class: 'login-logo', src: '/assets/logo.png', alt: 'Udayan Art Gallery · Art & Music Avenue' }),
       h('div', { class: 'hero-coins', 'aria-hidden': 'true' }, [0, 1, 2, 3, 4].map((i) => h('span', { class: `hc hc${i}` }, coin(i === 2 ? 64 : 38 + (i % 2) * 10)))),
       h('h1', { class: 'display' }, 'Every class ', h('em', {}, 'counts.')),
-      h('p', { class: 'lede' }, 'Show up, earn coins, unlock candles, creative gifts and discounts on your fees.')),
+      h('p', { class: 'lede' }, 'Show up, earn coins — and never miss a class for 6 months or a year to unlock big rewards.')),
     h('div', { class: 'login-card' }, h('h2', {}, 'Sign in to your wallet'), form),
     h('div', { class: 'owner-links' }, h('a', { class: 'owner-link', href: '#/owner' }, icon('lock', 14), 'Studio owner'), h('a', { class: 'owner-link', href: '#/admin' }, icon('lock', 14), 'Front desk'))));
 }
@@ -278,7 +277,7 @@ function draw() {
   if (tab === 'play' && !S.games) loadGames();
   if (tab === 'play' && !S.mine) loadClasses();
   if (tab === 'rewards' && !S.rewards) loadRewards();
-  if (tab === 'rewards' && !S.loyalty) loadLoyalty();
+  if ((tab === 'rewards' || tab === 'home') && !S.loyalty) loadLoyalty();
   if (tab === 'me' && !S.history) loadHistory();
 }
 
@@ -384,27 +383,36 @@ function levelUp(r) {
 }
 
 function journeyCard() {
-  const me = S.me;
-  const month = Math.min(12, Math.floor(me.journey_days / 30) + 1);
-  const ren = me.renewal;
-  const pct = ren ? Math.min(1, me.balance / ren.cost) : 0;
-  const unlocked = ren && me.balance >= ren.cost;
-  return h('section', { class: 'journey card' },
-    h('div', { class: 'sec-head tight' }, h('h3', {}, 'Your year at Udayan'), h('span', { class: 'muted' }, `Month ${month} of 12`)),
-    h('div', { class: 'dots', 'aria-hidden': 'true' }, Array.from({ length: 12 }, (_, i) => h('i', { class: i + 1 < month ? 'past' : i + 1 === month ? 'now' : '' }))),
-    ren && h('div', { class: `renew ${unlocked ? 'unlocked' : ''}`, onClick: () => go('rewards'), role: 'button', tabindex: 0 },
-      h('div', { class: 'renew-ic' }, icon('crown', 22)),
-      h('div', { class: 'grow' },
-        h('h4', {}, unlocked ? 'Year-2 renewal reward unlocked!' : 'Stay for Year 2, get ₹1,500 off'),
-        h('p', { class: 'muted' }, unlocked ? 'Redeem it from Rewards and show the code at the desk.' : `${num(Math.max(0, ren.cost - me.balance))} more coins to unlock it`),
-        h('div', { class: 'bar' }, h('i', { style: { width: Math.max(3, pct * 100) + '%' } }))),
-      icon('chev', 18)));
+  const L = S.loyalty;
+  if (!L) return h('section', { class: 'card pad' }, h('div', { class: 'skel tall' }));
+  if (!L.kinds.length) return h('button', { class: 'loy-teaser', onClick: () => go('rewards') },
+    h('div', { class: 'loy-t-ic' }, icon('trophy', 24)),
+    h('div', { class: 'grow' }, h('h4', {}, 'Loyalty rewards'), h('p', {}, 'Attend every class for 6 months or 1 year and win exclusive rewards.')), icon('chev', 18));
+  return h('section', { class: 'stack sm' },
+    h('div', { class: 'sec-head tight' }, h('h3', {}, 'Your loyalty rewards'), h('button', { class: 'linkbtn', onClick: () => go('rewards') }, 'See all')),
+    L.kinds.map((k) => {
+      const target = k.streak >= 6 ? 12 : 6, got = Math.min(k.streak, target), rwd = L.rewards.find((x) => x.kind === k.kind && x.months === target);
+      const ready = k.ready.length > 0;
+      return h('button', { class: `loy-mini k-${k.kind} ${ready ? 'ready' : ''}`, onClick: () => go('rewards') },
+        loyRing(got / target, `${got}/${target}`),
+        h('div', { class: 'grow' }, h('b', {}, ready ? 'Reward unlocked — claim it!' : `${KIND[k.kind].label} · ${target === 6 ? '6 months' : '1 year'}`), h('small', {}, rwd ? rwd.title : '')),
+        icon(ready ? 'gift' : 'chev', 18));
+    }));
+}
+
+function loyRing(frac, label) {
+  const R = 22, C = 2 * Math.PI * R;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', '0 0 56 56'); svg.setAttribute('class', 'loy-ring'); svg.setAttribute('aria-hidden', 'true');
+  const mk = (cls, extra) => { const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', 28); c.setAttribute('cy', 28); c.setAttribute('r', R); c.setAttribute('class', cls); Object.entries(extra || {}).forEach(([k, v]) => c.setAttribute(k, v)); return c; };
+  svg.append(mk('trk'), mk('val', { 'stroke-dasharray': `${Math.max(0.001, frac) * C} ${C}`, transform: 'rotate(-90 28 28)' }));
+  return h('div', { class: 'loy-ring-w' }, svg, h('b', {}, label));
 }
 
 function earnTeaser() {
   return h('button', { class: 'teaser', onClick: () => go('earn') },
     h('div', { class: 'teaser-ic' }, icon('bolt', 22)),
-    h('div', { class: 'grow' }, h('h4', {}, 'More ways to earn coins'), h('p', { class: 'muted' }, 'Follow us, share a story, bring a friend')),
+    h('div', { class: 'grow' }, h('h4', {}, 'More ways to earn coins'), h('p', { class: 'muted' }, 'Share a story, bring a friend, leave a review')),
     h('span', { class: 'teaser-go' }, 'Earn', icon('arrow', 16)));
 }
 
@@ -611,10 +619,8 @@ function rewardsView() {
   const r = S.rewards;
   const bal = S.me.balance;
   return h('div', { class: 'stack lg' },
-    h('div', { class: 'page-head' }, h('h1', { class: 'display sm' }, 'Your ', h('em', {}, 'rewards')), h('p', { class: 'muted' }, `You have ${num(bal)} coins (${rupees(bal)}) to spend.`)),
+    h('div', { class: 'page-head' }, h('h1', { class: 'display sm' }, 'Your ', h('em', {}, 'rewards')), h('p', { class: 'muted' }, `Never miss a class — win big at 6 months and 1 year. · ${num(bal)} coins (${rupees(bal)})`)),
     loyaltySection(),
-    h('div', { class: 'sec-head' }, h('h3', {}, 'Spend your coins'), h('span', { class: 'muted' }, '5 coins = ₹1')),
-    !r ? h('div', { class: 'skel-wrap' }, [1, 2, 3].map(() => h('div', { class: 'skel tall' }))) : h('div', { class: 'stack' }, r.rewards.map((w) => rewardCard(w, bal))),
     (r && r.vouchers.length) || (S.loyalty && S.loyalty.claims.length) ? h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'My vouchers')), h('div', { class: 'stack' }, [...(S.loyalty ? S.loyalty.claims : []), ...(r ? r.vouchers : [])].map(voucherRow))) : null,
     h('p', { class: 'fine center' }, 'Show your voucher code at the Udayan desk. Rewards are applied at the studio — nothing to pay online.'));
 }
@@ -624,25 +630,33 @@ async function loadLoyalty() { try { S.loyalty = await rpc('udayan_loyalty', { p
 
 function loyaltySection() {
   const L = S.loyalty;
-  const head = h('div', { class: 'sec-head' }, h('h3', {}, 'Loyalty rewards'), h('span', { class: 'muted' }, '6 months · 1 year'));
-  if (!L) return h('section', {}, head, h('div', { class: 'skel tall' }));
-  if (!L.kinds.length) return h('section', {}, head, h('div', { class: 'card pad' }, h('p', { class: 'muted' }, 'Join a class and attend every session, month after month — at 6 months and at 1 year you unlock a reward for that category.')));
+  if (!L) return h('section', { class: 'stack' }, h('div', { class: 'skel tall' }), h('div', { class: 'skel tall' }));
   const rw = (k, m) => L.rewards.find((x) => x.kind === k && x.months === m);
-  return h('section', { class: 'stack' }, head,
-    h('p', { class: 'fine' }, 'Attend every class of your batch each month. A holiday or a class the studio cancels is marked “excused” by the front desk and never breaks your run. A missed class restarts the count from the next month.'),
-    L.kinds.map((k) => {
-      const done = k.streak, m1 = k.missed > 0;
-      const ms = [6, 12].map((m) => {
-        const rwd = rw(k.kind, m); const claimed = k.claimed.includes(m); const ready = k.ready.includes(m);
-        return h('div', { class: `loy-ms ${claimed ? 'got' : ready ? 'ready' : ''}` },
-          h('div', { class: 'grow' }, h('b', {}, `${m === 6 ? '6 months' : '1 year'} · ${rwd ? rwd.title : 'Reward'}`), h('small', { class: 'muted' }, claimed ? 'Claimed — see My vouchers below' : ready ? 'Unlocked! Claim it now' : `${Math.max(0, m - done)} perfect ${m - done === 1 ? 'month' : 'months'} to go`)),
-          ready ? h('button', { class: 'btn primary sm', onClick: () => claimLoyalty(k.kind, m) }, 'Claim') : claimed ? icon('check', 18) : icon('lock', 16));
+  const mine = Object.fromEntries(L.kinds.map((k) => [k.kind, k]));
+  const kinds = ['art', 'music', 'dance'];
+  return h('section', { class: 'stack loy' },
+    h('div', { class: 'loy-hero' },
+      h('div', { class: 'loy-hero-ic' }, icon('trophy', 26)),
+      h('div', { class: 'grow' }, h('p', { class: 'eyebrow light' }, 'Loyalty rewards'), h('h2', {}, 'Never miss a class. ', h('em', {}, 'Win big.')),
+        h('p', {}, 'Attend every class of your batch each month — 6 months in a row unlocks a reward, a full year unlocks a bigger one.'))),
+    h('p', { class: 'fine' }, 'A holiday or a class the studio cancels is marked “excused” by the front desk and never breaks your run. A missed class restarts the count from the next month.'),
+    kinds.map((kind) => {
+      const k = mine[kind], done = k ? k.streak : 0;
+      const tiles = [6, 12].map((m) => {
+        const rwd = rw(kind, m); const claimed = k && k.claimed.includes(m); const ready = k && k.ready.includes(m);
+        const left = Math.max(0, m - done);
+        return h('div', { class: `loy-tile ${claimed ? 'got' : ready ? 'ready' : ''}` },
+          h('div', { class: 'loy-medal' }, icon(claimed ? 'check' : m === 12 ? 'crown' : 'gift', 22)),
+          h('div', { class: 'loy-tile-t' }, h('small', {}, m === 6 ? '6 MONTHS' : '1 YEAR'), h('b', {}, rwd ? rwd.title : 'Reward')),
+          ready ? h('button', { class: 'btn primary sm', onClick: () => claimLoyalty(kind, m) }, 'Claim')
+            : claimed ? h('span', { class: 'loy-chip got' }, 'Claimed')
+              : h('span', { class: 'loy-chip' }, icon('lock', 12), k ? `${left} to go` : 'Locked'));
       });
-      return h('article', { class: `card loy-card k-${k.kind}` },
-        h('div', { class: 'sec-head tight' }, h('h4', {}, h('span', { class: 'loy-ic' }, icon(KIND[k.kind].ic, 16)), `${KIND[k.kind].label} streak`), h('span', { class: 'muted' }, `${done} ${done === 1 ? 'month' : 'months'} perfect`)),
-        h('div', { class: 'dots loy-dots', 'aria-hidden': 'true' }, Array.from({ length: 12 }, (_, i) => h('i', { class: `${i < done ? 'past' : i === done ? 'now' : ''} ${i === 5 || i === 11 ? 'mile' : ''}` }))),
-        h('p', { class: `loy-now ${m1 ? 'warn' : ''}` }, k.scheduled ? (m1 ? `This month: ${k.missed} missed so far — your run restarts next month.` : `This month: ${k.done} of ${k.scheduled} classes done, none missed.`) : 'No classes scheduled this month yet.'),
-        ms);
+      return h('article', { class: `loy-card k-${kind}` },
+        h('div', { class: 'loy-card-h' }, h('span', { class: 'loy-ic' }, icon(KIND[kind].ic, 18)), h('h4', {}, KIND[kind].label), k ? h('span', { class: 'loy-streak' }, h('b', {}, done), done === 1 ? ' month perfect' : ' months perfect') : h('span', { class: 'loy-streak dim' }, 'Join a class to start')),
+        h('div', { class: 'loy-track', 'aria-hidden': 'true' }, Array.from({ length: 12 }, (_, i) => h('i', { class: `${i < done ? 'past' : i === done && k ? 'now' : ''} ${i === 5 || i === 11 ? 'mile' : ''}` }))),
+        k && h('p', { class: `loy-now ${k.missed > 0 ? 'warn' : ''}` }, k.scheduled ? (k.missed > 0 ? `This month: ${k.missed} missed so far — your run restarts next month.` : `This month: ${k.done} of ${k.scheduled} classes done, none missed.`) : 'No classes scheduled this month yet.'),
+        h('div', { class: 'loy-tiles' }, tiles));
     }));
 }
 
@@ -657,36 +671,6 @@ async function claimLoyalty(kind, months) {
       h('p', { class: 'lede' }, 'You earned this by never missing a class. It stays under Rewards → My vouchers.'),
       h('button', { class: 'btn primary block lg', onClick: () => close() }, 'Done')) });
     confetti($('.voucher-code'), 60); haptic(30);
-  } catch (e) { toast(e.message, 'warn'); }
-}
-
-function rewardCard(w, bal) {
-  const can = bal >= w.cost;
-  const pct = Math.min(1, bal / w.cost);
-  const featured = w.kind === 'renewal';
-  return h('article', { class: `reward ${featured ? 'featured' : ''} ${can ? 'can' : ''}` },
-    h('div', { class: 'reward-ic' }, icon(REWARD_IC[w.icon] || 'gift', featured ? 30 : 26)),
-    h('div', { class: 'grow' },
-      featured && h('span', { class: 'ribbon' }, 'Year-2 reward'),
-      h('h4', {}, w.title), h('p', { class: 'muted' }, w.description),
-      h('div', { class: 'reward-foot' }, h('span', { class: 'cost' }, coin(18), num(w.cost)),
-        can ? h('button', { class: 'btn primary sm', onClick: () => redeem(w) }, 'Redeem') : h('span', { class: 'muted need' }, `${num(w.cost - bal)} to go`)),
-      !can && h('div', { class: 'bar' }, h('i', { style: { width: Math.max(3, pct * 100) + '%' } }))));
-}
-
-async function redeem(w) {
-  const ok = await confirmSheet({ title: `Redeem ${w.title}?`, sub: `${num(w.cost)} coins will be spent. You’ll get a code to show at the studio desk.`, confirm: 'Yes, redeem' });
-  if (!ok) return;
-  try {
-    const r = await rpc('udayan_redeem', { p_token: student.token, p_reward_id: w.id });
-    if (!r.ok) return toast(r.message, 'warn');
-    await reloadMe(); S.rewards = null; S.history = null; draw();
-    const close = sheet({ dark: true, body: h('div', { class: 'welcome center' },
-      h('p', { class: 'eyebrow' }, 'Voucher ready'), h('h2', { class: 'display sm' }, r.title),
-      h('div', { class: 'voucher-code', onClick: () => copyText(r.code, 'Code copied') }, h('small', {}, 'Show this code at the desk'), h('b', {}, r.code), h('span', {}, icon('copy', 14), 'Tap to copy')),
-      h('p', { class: 'lede' }, 'You can find it any time under Rewards → My vouchers.'),
-      h('button', { class: 'btn primary block lg', onClick: () => close() }, 'Done')) });
-    confetti($('.voucher-code'), 40); haptic(30);
   } catch (e) { toast(e.message, 'warn'); }
 }
 

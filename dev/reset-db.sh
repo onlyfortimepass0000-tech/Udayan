@@ -14,3 +14,4 @@ psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/06_class_sync.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/07_events_pipeline.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/08_welcome_feedback_event_attendance.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/09_membership_loyalty.sql
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/10_retire_coin_rewards.sql
