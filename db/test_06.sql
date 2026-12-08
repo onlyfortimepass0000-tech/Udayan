@@ -1,3 +1,4 @@
+update udayan.settings set value = 'false' where key = 'approval_required';
 -- join/leave keeps interests in sync
 do $$
 declare tok text; a bigint; b bigint; c bigint; r jsonb;

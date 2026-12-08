@@ -1,6 +1,8 @@
 // New-account feedback popup (once, skippable), owner event attendance sheet, and a tidy six-slot bottom bar.
 // Usage: bash dev/reset-db.sh && node dev/server.mjs & node dev/welcome-attendance.cjs [--shots DIR]
 const { chromium } = require('playwright');
+// these walk-throughs are about other things: turn the one-time owner approval off for them (approval itself is covered in e2e.cjs)
+require('node:child_process').execSync(`psql -q -d ${process.env.UDAYAN_DB || 'udayan_dev'} -c "update udayan.settings set value='false' where key='approval_required'"`);
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const B = process.env.BASE || 'http://localhost:5173';

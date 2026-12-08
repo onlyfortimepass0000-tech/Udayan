@@ -1,3 +1,4 @@
+update udayan.settings set value = 'false' where key = 'approval_required';
 do $$
 declare ot text := (public.udayan_owner_login('1234')->>'token'); tok text; r jsonb; sid bigint; qr text; showid bigint;
 begin

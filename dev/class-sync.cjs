@@ -1,6 +1,8 @@
 // Joining/leaving classes and toggling interests keep the Classes tab chips and the Play tab games in step, and respond instantly.
 // Usage: bash dev/reset-db.sh && node dev/server.mjs & node dev/class-sync.cjs
 const { chromium } = require('playwright');
+// these walk-throughs are about other things: turn the one-time owner approval off for them (approval itself is covered in e2e.cjs)
+require('node:child_process').execSync(`psql -q -d ${process.env.UDAYAN_DB || 'udayan_dev'} -c "update udayan.settings set value='false' where key='approval_required'"`);
 const assert = require('node:assert/strict');
 const B = process.env.BASE || 'http://localhost:5173';
 (async () => {

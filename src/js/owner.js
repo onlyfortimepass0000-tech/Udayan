@@ -68,9 +68,9 @@ async function load(t, quiet = false) {
   try {
     if (t === 'today') O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: O.day });
     if (t === 'tasks') { [O.tasks, O.settings] = await Promise.all([rpc('udayan_o_tasks', { p_token: T() }), O.settings || rpc('udayan_o_settings', { p_token: T() })]); }
-    if (t === 'students') [O.students, O.people, O.demand, O.fb] = await Promise.all([rpc('udayan_o_students', { p_token: T() }), rpc('udayan_o_people', { p_token: T() }), rpc('udayan_o_demand', { p_token: T() }), rpc('udayan_o_feedback', { p_token: T() })]);
+    if (t === 'students') [O.students, O.people, O.demand, O.fb, O.appr] = await Promise.all([rpc('udayan_o_students', { p_token: T() }), rpc('udayan_o_people', { p_token: T() }), rpc('udayan_o_demand', { p_token: T() }), rpc('udayan_o_feedback', { p_token: T() }), rpc('udayan_o_approvals', { p_token: T() })]);
     if (t === 'crowd') { [O.crowd, O.leads, O.efb] = await Promise.all([rpc('udayan_o_crowd', { p_token: T() }), rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0, p_scope: O.leadScope }), rpc('udayan_o_event_feedback', { p_token: T(), p_days_ago: O.efbDay })]); O.leadOffset = 0; }
-    if (t === 'rewards') O.vouchers = await rpc('udayan_o_vouchers', { p_token: T() });
+    if (t === 'rewards') [O.vouchers, O.loy] = await Promise.all([rpc('udayan_o_vouchers', { p_token: T() }), rpc('udayan_o_loyalty', { p_token: T() })]);
     if (t === 'settings') [O.settings, O.admin] = await Promise.all([rpc('udayan_o_settings', { p_token: T() }), rpc('udayan_o_admin_status', { p_token: T() })]);
     if (O.tab === t || t === 'today') { if (O.tab === t) draw(quiet); }
     if (t !== 'today' && !O.att) { O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: null }); draw(true); }
@@ -82,7 +82,7 @@ function badge(n) { return n > 0 ? h('b', { class: 'nbadge' }, n) : null; }
 function draw(quiet = false) {
   if (!alive || !owner.token) return;
   const pendingTasks = O.att?.pending_claims || 0, pendingV = O.att?.pending_vouchers || 0;
-  const badges = { tasks: pendingTasks, rewards: pendingV };
+  const badges = { tasks: pendingTasks, rewards: pendingV, students: O.att?.pending_students || 0 };
   const view = { today: todayView, tasks: tasksView, students: studentsView, crowd: crowdView, rewards: vouchersView, settings: settingsView }[O.tab]();
   const scroll = quiet ? window.scrollY : 0;
   mount(root, h('div', { class: 'owner' },
@@ -162,7 +162,6 @@ function tasksView() {
   if (!t) return loading();
   return h('div', { class: 'stack lg' },
     h('div', { class: 'head-row' }, h('p', { class: 'muted' }, 'These are the tasks students see on their Earn tab.'), h('button', { class: 'btn primary', onClick: addTaskSheet }, icon('plus', 18), 'Add task')),
-    followCard(t),
     t.claims.length ? h('section', {}, secHead('Waiting for your OK', h('span', { class: 'status wait' }, t.claims.length)),
       h('div', { class: 'stack sm' }, t.claims.map((c) => h('div', { class: 'card pad claim' }, h('i', { class: 'av', style: { '--h': hue(c.student) } }, initials(c.student)),
         h('div', { class: 'grow' }, h('b', {}, c.student), h('small', { class: 'muted' }, `${c.task}${c.handle ? ' · ' + (c.proof === 'name' ? 'review by “' + c.handle + '”' : '@' + c.handle) : ''} · ${ago(c.at)} · ${prettyPhone(c.phone)}`)),
@@ -173,25 +172,7 @@ function tasksView() {
       t.tasks.length ? h('div', { class: 'stack sm' }, t.tasks.map((k) => h('div', { class: 'card pad task-row' }, h('div', { class: 'task-ic' }, icon({ instagram: 'instagram', star: 'star', camera: 'camera', friends: 'friends' }[k.icon] || 'sparkle', 20)),
         h('div', { class: 'grow' }, h('h4', {}, k.title), h('p', { class: 'muted' }, `${k.proof === 'code' ? 'Verified by code word · instant' : k.proof === 'name' ? 'Visit checked · you confirm the review' : 'You approve'} · ${k.done} done${k.pending ? ` · ${k.pending} waiting` : ''}`)),
         h('span', { class: 'task-c' }, '+' + k.coins, coin(18)),
-        h('button', { class: 'icon-btn deny', 'aria-label': `Delete ${k.title}`, onClick: () => delTask(k) }, icon('trash', 18))))) : emptyState({ ic: 'bolt', title: 'No tasks yet', text: 'Add your first one — e.g. “Follow us on Instagram”.' })));
-}
-
-function followCard(t) {
-  const code = t.follow_code;
-  return h('section', { class: 'card pad stack follow-card' },
-    h('div', { class: 'row between' }, h('div', {}, h('h4', {}, 'Instagram follow check'), h('p', { class: 'muted' }, `Students follow @${t.instagram || 'your page'}, find the code word in your bio and type it in. Coins arrive instantly — no approval from you.`)),
-      t.follow_code_placeholder ? h('span', { class: 'status wait' }, 'Set your own') : h('span', { class: 'status ok' }, 'Active')),
-    h('div', { class: 'row gap center' }, h('code', { class: 'urlbox grow' }, code), h('button', { class: 'btn ghost', onClick: () => codeSheet(code) }, icon('edit', 16), 'Change')),
-    h('p', { class: 'fine' }, `Put “code: ${code}” in your Instagram bio. Each Instagram account can claim only once, and guesses are rate-limited.`));
-}
-function codeSheet(cur) {
-  const inp = h('input', { class: 'input', value: cur, maxlength: 20, placeholder: 'e.g. CANVAS', autocapitalize: 'characters' });
-  const err = h('p', { class: 'form-err' }); const save = h('button', { class: 'btn primary block lg' }, 'Save code word');
-  const close = sheet({ title: 'Code word', sub: 'Pick something easy to read in a bio. Change it any time to stop old claims.', body: h('div', { class: 'stack' }, h('label', { class: 'field' }, h('span', {}, 'Code word'), inp), err, save) });
-  save.onclick = async () => {
-    err.textContent = ''; save.disabled = true;
-    try { const r = await rpc('udayan_o_follow_code_save', { p_token: T(), p_code: inp.value }); if (!r.ok) { err.textContent = r.message; save.disabled = false; return; } close(); toast('Code word saved', 'win'); await load('tasks'); } catch (e) { err.textContent = e.message; save.disabled = false; }
-  };
+        h('button', { class: 'icon-btn deny', 'aria-label': `Delete ${k.title}`, onClick: () => delTask(k) }, icon('trash', 18))))) : emptyState({ ic: 'bolt', title: 'No tasks yet', text: 'Add your first one — e.g. “Bring a friend to a trial class”.' })));
 }
 
 async function decide(id, ok) {
@@ -205,11 +186,11 @@ async function delTask(k) {
 function addTaskSheet() {
   const ig = O.settings?.instagram;
   const TPL = [
-    { title: 'Share a class moment on your story', coins: 5, icon: 'camera', url: ig ? `https://instagram.com/${ig}` : '', description: 'Tag the studio in a story from class.' },
-    { title: 'Bring a friend to a trial class', coins: 25, icon: 'friends', url: '', description: 'We confirm at the studio when your friend joins.' },
-    { title: 'Come to our next show night', coins: 15, icon: 'star', url: '', description: 'Show your coin wallet at the door.' },
+    { title: 'Share a class moment on your story', coins: 25, icon: 'camera', url: ig ? `https://instagram.com/${ig}` : '', description: 'Tag the studio in a story from class.' },
+    { title: 'Bring a friend to a trial class', coins: 125, icon: 'friends', url: '', description: 'We confirm at the studio when your friend joins.' },
+    { title: 'Come to our next show night', coins: 75, icon: 'star', url: '', description: 'Show your coin wallet at the door.' },
   ];
-  const f = { title: h('input', { class: 'input', placeholder: 'e.g. Follow us on Instagram', maxlength: 80 }), desc: h('input', { class: 'input', placeholder: 'One short line (optional)', maxlength: 200 }), url: h('input', { class: 'input', placeholder: 'https://… (optional link)', type: 'url' }), coins: h('input', { class: 'input', type: 'number', min: 1, max: 500, value: 10 }) };
+  const f = { title: h('input', { class: 'input', placeholder: 'e.g. Bring a friend to class', maxlength: 80 }), desc: h('input', { class: 'input', placeholder: 'One short line (optional)', maxlength: 200 }), url: h('input', { class: 'input', placeholder: 'https://… (optional link)', type: 'url' }), coins: h('input', { class: 'input', type: 'number', min: 1, max: 5000, value: 50 }) };
   let ic = 'spark';
   const icBtns = ['spark', 'instagram', 'star', 'camera', 'friends'].map((k) => h('button', { type: 'button', class: `ic-opt ${k === ic ? 'on' : ''}`, 'aria-label': k, onClick: () => { ic = k; icBtns.forEach((b) => b.classList.toggle('on', b.dataset.k === k)); }, dataset: { k } }, icon({ spark: 'sparkle' }[k] || k, 20)));
   const err = h('p', { class: 'form-err' });
@@ -218,7 +199,7 @@ function addTaskSheet() {
   const close = sheet({ title: 'New task', sub: 'Pick a starter or write your own.', wide: true, body: h('div', { class: 'stack' },
     h('div', { class: 'chips scroll' }, TPL.map((t) => h('button', { type: 'button', class: 'chip btn-chip', onClick: () => fill(t) }, icon(t.icon, 14), t.title))),
     h('label', { class: 'field' }, h('span', {}, 'Task title'), f.title),
-    h('div', { class: 'two' }, h('label', { class: 'field' }, h('span', {}, 'Coins'), f.coins), h('div', { class: 'field' }, h('span', {}, 'Coins quick-pick'), h('div', { class: 'chips' }, [5, 10, 25, 50].map((n) => h('button', { type: 'button', class: 'chip btn-chip', onClick: () => { f.coins.value = n; } }, '+' + n))))),
+    h('div', { class: 'two' }, h('label', { class: 'field' }, h('span', {}, 'Coins'), f.coins), h('div', { class: 'field' }, h('span', {}, 'Coins quick-pick'), h('div', { class: 'chips' }, [25, 50, 125, 250].map((n) => h('button', { type: 'button', class: 'chip btn-chip', onClick: () => { f.coins.value = n; } }, '+' + n))))),
     h('label', { class: 'field' }, h('span', {}, 'Link students should open'), f.url),
     h('label', { class: 'field' }, h('span', {}, 'Short description'), f.desc),
     h('div', { class: 'field' }, h('span', {}, 'Icon'), h('div', { class: 'ic-row' }, icBtns)),
@@ -240,12 +221,13 @@ function studentsView() {
   if (!d) return loading();
   const k = d.kpi;
   const maxW = Math.max(1, ...d.weekly.map((w) => w.count)), maxC = Math.max(1, ...d.by_class.map((c) => c.count));
-  const list = [...d.students].sort((a, b) => new Date(b.joined) - new Date(a.joined)).filter((s) => (O.filter === 'all' || s.status === O.filter) && (!O.q || (s.name + s.phone).toLowerCase().includes(O.q.toLowerCase())));
-  const filters = [['all', 'All', d.students.length], ['active', 'Active', d.students.filter((s) => s.status === 'active').length], ['slipping', 'Slipping', k.slipping], ['new', 'New', d.students.filter((s) => s.status === 'new').length]];
+  const list = [...d.students].sort((a, b) => new Date(b.joined) - new Date(a.joined)).filter((s) => (O.filter === 'all' ? s.acct !== 'blocked' : O.filter === 'blocked' ? s.acct === 'blocked' : s.acct !== 'blocked' && s.status === O.filter) && (!O.q || (s.name + s.phone).toLowerCase().includes(O.q.toLowerCase())));
+  const filters = [['all', 'All', d.students.length], ['active', 'Active', d.students.filter((s) => s.status === 'active').length], ['slipping', 'Slipping', k.slipping], ['new', 'New', d.students.filter((s) => s.status === 'new').length], ['blocked', 'Cancelled', d.students.filter((s) => s.acct === 'blocked').length]];
   const search = h('input', { class: 'input search', type: 'search', placeholder: 'Search name or number', value: O.q, 'aria-label': 'Search students' });
   search.oninput = () => { O.q = search.value; const pos = search.selectionStart; draw(true); const s = $('.input.search'); s?.focus(); s?.setSelectionRange(pos, pos); };
   return h('div', { class: 'stack lg' },
-    d.students.length === 0 ? emptyState({ ic: 'users', title: 'No students yet', text: 'They appear here as they sign in. Want to see what a busy studio looks like? Load the sample data in Settings.', action: h('button', { class: 'btn ink', onClick: () => nav('settings') }, 'Open Settings') }) : null,
+    approvalsCard(),
+    d.students.length === 0 && !(O.appr?.rows || []).length ? emptyState({ ic: 'users', title: 'No students yet', text: 'They appear here as they sign in. Want to see what a busy studio looks like? Load the sample data in Settings.', action: h('button', { class: 'btn ink', onClick: () => nav('settings') }, 'Open Settings') }) : null,
     h('div', { class: 'kpis' }, kpi('Students', k.students, 'users'), kpi('Active · 14 days', k.active, 'flame'), kpi('Slipping away', k.slipping, 'clock', 'not seen in 2+ weeks'), kpi('Classes this week', k.classes_week, 'check'), kpi('Coins in circulation', num(k.coins_issued - k.coins_redeemed), 'gift')),
     interestStrip(),
     newSignups(),
@@ -328,10 +310,39 @@ function contactsList() {
 
 function studentRow(s) {
   const last = s.last_day ? ago(s.last_day + 'T12:00:00') : 'never';
-  return h('div', { class: 'srow' }, h('i', { class: 'av', style: { '--h': hue(s.name) } }, initials(s.name)),
+  const blocked = s.acct === 'blocked';
+  return h('div', { class: `srow ${blocked ? 'is-blocked' : ''}` }, h('i', { class: 'av', style: { '--h': hue(s.name) } }, initials(s.name)),
     h('div', { class: 'grow' }, h('b', {}, s.name, s.demo ? h('em', { class: 'demo-tag' }, 'sample') : null), h('small', { class: 'muted' }, `${s.classes || 'No classes picked'}`), h('small', { class: 'muted' }, `Last class ${last} · ${s.total} total`)),
-    h('div', { class: 'srow-r' }, h('span', { class: `status ${s.status === 'active' ? 'done' : s.status === 'slipping' ? 'ended' : 'wait'}` }, s.status), h('span', { class: 'cost' }, coin(14), num(s.balance))),
-    s.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${s.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${s.name}` }, icon('whatsapp', 18)));
+    h('div', { class: 'srow-r' }, blocked ? h('span', { class: 'status ended' }, 'cancelled') : h('span', { class: `status ${s.status === 'active' ? 'done' : s.status === 'slipping' ? 'ended' : 'wait'}` }, s.status), h('span', { class: 'cost' }, coin(14), num(s.balance))),
+    s.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${s.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${s.name}` }, icon('whatsapp', 18)),
+    h('button', { class: `icon-btn ${blocked ? 'ok' : 'deny'}`, 'aria-label': blocked ? `Reinstate ${s.name}` : `Cancel membership of ${s.name}`, title: blocked ? 'Reinstate membership' : 'Cancel membership', onClick: () => blockStudent(s, !blocked) }, icon(blocked ? 'check' : 'x', 18)));
+}
+
+async function blockStudent(s, block) {
+  const ok = await confirmSheet(block
+    ? { title: `Cancel ${s.name}’s membership?`, sub: 'Their account is blocked: they can’t sign in or earn. Nothing is deleted — their coins and history stay, and you can reinstate them any time.', confirm: 'Cancel membership', danger: true }
+    : { title: `Reinstate ${s.name}?`, sub: 'They can sign in again with their number, with their coins and history as they were.', confirm: 'Reinstate' });
+  if (!ok) return;
+  try { const r = await rpc('udayan_o_student_block', { p_token: T(), p_student_id: s.id, p_block: block }); if (!r.ok) { toast(r.message, 'warn'); return; } toast(block ? 'Membership cancelled' : 'Reinstated', block ? '' : 'win'); await load('students'); } catch (e) { toast(e.message, 'warn'); }
+}
+
+const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || 'there';
+function approvalsCard() {
+  const rows = O.appr?.rows || [];
+  if (!rows.length) return null;
+  const decideNew = async (x, ok) => {
+    try {
+      const r = await rpc('udayan_o_student_decide', { p_token: T(), p_student_id: x.id, p_approve: ok });
+      if (!r.ok) { toast(r.message, 'warn'); } else { haptic(10); toast(ok ? `${x.name} approved` : `${x.name} declined`, ok ? 'win' : ''); }
+      O.att = null; await load('students'); O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: null }); draw(true);
+    } catch (e) { toast(e.message, 'warn'); }
+  };
+  return h('section', { class: 'card pad stack appr-card', id: 'approvals' }, secHead('New people waiting for your OK', h('span', { class: 'status wait' }, rows.length)),
+    h('p', { class: 'muted' }, 'First-time numbers are held until you approve — a one-time step. They see “request sent” and get in as soon as you approve.'),
+    h('div', { class: 'stack sm' }, rows.map((x) => h('div', { class: 'srow appr-row' }, h('i', { class: 'av', style: { '--h': hue(x.name) } }, initials(x.name)),
+      h('div', { class: 'grow' }, h('b', {}, x.name, x.demo ? h('em', { class: 'demo-tag' }, 'sample') : null), h('small', { class: 'muted' }, `${x.demo ? '•••••' : prettyPhone(x.phone)} · ${ago(x.at)}`), h('small', { class: 'muted' }, x.classes ? `Classes: ${x.classes}` : (x.wants ? `Interested in: ${x.wants}` : 'No class picked'))),
+      h('button', { class: 'icon-btn deny', 'aria-label': `Decline ${x.name}`, onClick: () => decideNew(x, false) }, icon('x', 18)),
+      h('button', { class: 'icon-btn ok', 'aria-label': `Approve ${x.name}`, onClick: () => decideNew(x, true) }, icon('check', 18))))));
 }
 
 // ═════════════════════════ crowd ═════════════════════════
@@ -367,6 +378,11 @@ function eventFeedback() {
 }
 
 
+// pre-filled WhatsApp message: event name + the studio's Google review link
+const waFeedback = (x, r) => {
+  const msg = `Hi ${firstName(x.name)}! Thank you for coming to "${r.show.title}" at Udayan Art Gallery. We'd love your quick feedback — please take a minute to leave us a Google review: ${r.google_review || ''}`.trim();
+  return `https://wa.me/91${x.phone}?text=${encodeURIComponent(msg)}`;
+};
 const istTime = (t) => new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
 async function showAttendance(s) {
   const body = h('div', { class: 'stack' }, h('div', { class: 'skel tall' }), h('div', { class: 'skel' }));
@@ -380,7 +396,7 @@ async function showAttendance(s) {
       const rows = r.rows.map((x, i) => ({ ...x, n: i + 1 })).filter((x) => !k || x.name.toLowerCase().includes(k) || x.phone.includes(k));
       list.replaceChildren(...(rows.length ? rows.map((x) => h('div', { class: 'srow' }, h('span', { class: 'att-n' }, String(x.n)), h('i', { class: 'av', style: { '--h': hue(x.name) } }, initials(x.name)),
         h('div', { class: 'grow' }, h('b', {}, x.name, x.student ? h('em', { class: 'demo-tag ok' }, 'student') : null), h('small', { class: 'muted' }, `${x.demo ? '+91 ••••• •••••' : prettyPhone(x.phone)} · ${istTime(x.at)}${x.artist ? ' · ' + x.artist : ''}${x.result ? ' · played' : ''}`)),
-        x.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${x.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${x.name}` }, icon('whatsapp', 18)))) : [h('p', { class: 'muted pad' }, r.rows.length ? 'No match.' : 'Nobody has checked in for this event yet.')]));
+        x.demo ? null : h('a', { class: 'btn wa-btn sm', href: waFeedback(x, r), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Send ${x.name} a feedback message on WhatsApp` }, icon('whatsapp', 16), 'Ask review'))) : [h('p', { class: 'muted pad' }, r.rows.length ? 'No match.' : 'Nobody has checked in for this event yet.')]));
     };
     const search = h('input', { class: 'input search', type: 'search', placeholder: 'Search name or number', 'aria-label': 'Search attendees' });
     search.oninput = () => paint(search.value);
@@ -388,6 +404,7 @@ async function showAttendance(s) {
     mount(body, h('div', { class: 'stack' },
       h('div', { class: 'kpis four' }, kpi('Checked in', r.total, 'users'), kpi('Played the game', r.played, 'game'), kpi('Already students', r.students, 'check'), kpi('New people', r.total - r.students, 'user')),
       r.by_artist.length > 1 ? h('div', { class: 'chips' }, r.by_artist.map((a) => h('span', { class: 'chip' }, `${a.name} · ${a.count}`))) : null,
+      r.google_review ? null : h('p', { class: 'fine warn' }, 'Add your Google review link in Settings so the message can include it.'),
       h('div', { class: 'row gap' }, search, h('button', { class: 'btn ghost', onClick: () => { csvDownload([['#', 'Name', 'Phone', 'Checked in (IST)', 'Musician', 'Played game', 'Already a student'], ...r.rows.map((x, i) => [i + 1, x.name, x.phone, new Date(x.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), x.artist || '', x.result ? 'yes' : 'no', x.student ? 'yes' : 'no'])], `udayan-attendance-${r.show.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.csv`); toast(`${r.rows.length} rows downloaded`, 'win'); } }, icon('share', 16), 'CSV')),
       list));
   } catch (e) { mount(body, h('p', { class: 'muted' }, e.message)); }
@@ -488,12 +505,33 @@ function vouchersView() {
   const v = O.vouchers;
   if (!v) return loading();
   const pending = v.vouchers.filter((x) => x.status === 'pending'), given = v.vouchers.filter((x) => x.status === 'given');
+  const L = O.loy, lpend = (L?.claims || []).filter((x) => x.status === 'pending'), lgiven = (L?.claims || []).filter((x) => x.status === 'given');
+  const KN = { art: 'Art', music: 'Music', dance: 'Dance' };
+  const giveL = async (x) => { try { await rpc('udayan_o_loyalty_give', { p_token: T(), p_id: x.id }); toast('Marked as given', 'win'); O.att = null; await load('rewards'); O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: null }); draw(true); } catch (e) { toast(e.message, 'warn'); } };
   return h('div', { class: 'stack lg' },
+    lpend.length ? h('section', {}, secHead('Loyalty rewards to hand over', h('span', { class: 'status wait' }, lpend.length)),
+      h('div', { class: 'stack sm' }, lpend.map((x) => h('div', { class: 'card pad voucher-o' }, h('div', { class: 'vcode' }, x.code), h('div', { class: 'grow' }, h('b', {}, x.title), h('small', { class: 'muted' }, `${KN[x.kind] || x.kind} · ${x.months} months perfect attendance · ${x.student} · ${x.demo ? '•••••' : prettyPhone(x.phone)}`)),
+        h('button', { class: 'btn primary sm', onClick: () => giveL(x) }, 'Mark given'))))) : null,
     h('section', {}, secHead('To hand over', h('span', { class: 'status wait' }, pending.length)),
       pending.length ? h('div', { class: 'stack sm' }, pending.map((x) => h('div', { class: 'card pad voucher-o' }, h('div', { class: 'vcode' }, x.code), h('div', { class: 'grow' }, h('b', {}, x.reward), h('small', { class: 'muted' }, `${x.student} · ${x.demo ? '•••••' : prettyPhone(x.phone)} · ${ago(x.at)}`)),
         h('button', { class: 'btn primary sm', onClick: async () => { try { await rpc('udayan_o_voucher_give', { p_token: T(), p_id: x.id }); toast('Marked as given', 'win'); O.att = null; await load('rewards'); O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: null }); draw(true); } catch (e) { toast(e.message, 'warn'); } } }, 'Mark given')))) :
         emptyState({ ic: 'gift', title: 'Nothing waiting', text: 'When a student redeems coins, their code shows up here. Check the code, hand over the reward, tap “Mark given”.' })),
+    L ? loyaltyEditor(L, KN) : null,
+    lgiven.length ? h('section', {}, secHead('Loyalty rewards handed over'), h('div', { class: 'card list' }, lgiven.slice(0, 20).map((x) => h('div', { class: 'srow' }, h('div', { class: 'ri-ic r-redeem' }, icon('check', 16)), h('div', { class: 'grow' }, h('b', {}, x.title), h('small', { class: 'muted' }, `${x.student} · ${x.code}`)))))) : null,
     given.length ? h('section', {}, secHead('Handed over'), h('div', { class: 'card list' }, given.slice(0, 30).map((x) => h('div', { class: 'srow' }, h('div', { class: 'ri-ic r-redeem' }, icon('check', 16)), h('div', { class: 'grow' }, h('b', {}, x.reward), h('small', { class: 'muted' }, `${x.student} · ${x.code}`)), h('small', { class: 'muted' }, ago(x.given_at || x.at)))))) : null);
+}
+
+function loyaltyEditor(L, KN) {
+  const edit = (x) => {
+    const ti = h('input', { class: 'input', value: x.title, maxlength: 100, 'aria-label': 'Reward title' });
+    const de = h('input', { class: 'input', value: x.description || '', maxlength: 240, placeholder: 'One short line (optional)', 'aria-label': 'Reward details' });
+    const err = h('p', { class: 'form-err' }); const save = h('button', { class: 'btn primary block lg' }, 'Save reward');
+    const close = sheet({ title: `${KN[x.kind]} · ${x.months === 12 ? '1 year' : '6 months'}`, sub: 'What a student gets for attending every class, month after month. You hand it over yourself.', body: h('div', { class: 'stack' }, h('label', { class: 'field' }, h('span', {}, 'Reward'), ti), h('label', { class: 'field' }, h('span', {}, 'Details'), de), err, save) });
+    save.onclick = async () => { err.textContent = ''; save.disabled = true; try { const r = await rpc('udayan_o_loyalty_reward_save', { p_token: T(), p_id: x.id, p_title: ti.value, p_description: de.value }); if (!r.ok) { err.textContent = r.message; save.disabled = false; return; } close(); toast('Reward updated', 'win'); await load('rewards'); } catch (e) { err.textContent = e.message; save.disabled = false; } };
+  };
+  return h('section', { class: 'card pad stack loy-edit' }, secHead('Loyalty rewards'),
+    h('p', { class: 'muted' }, 'Students who attend every class of a kind for 6 or 12 months in a row (excused days don’t count against them) can claim these. Tap to change.'),
+    ['art', 'music', 'dance'].map((k) => h('div', { class: 'stack sm' }, h('h4', {}, KN[k]), L.rewards.filter((x) => x.kind === k).map((x) => h('button', { class: 'srow loy-row', onClick: () => edit(x) }, h('span', { class: 'status wait' }, x.months === 12 ? '1 year' : '6 months'), h('div', { class: 'grow' }, h('b', {}, x.title), x.description ? h('small', { class: 'muted' }, x.description) : null), icon('edit', 16))))));
 }
 
 // ═════════════════════════ settings ═════════════════════════
