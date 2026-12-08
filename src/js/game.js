@@ -5,12 +5,12 @@ import { QUIZZES, score } from './quiz.js';
 import { scene } from './art.js';
 import { shareAchievement } from './sharecard.js';
 
-export function playQuiz(kind, onDone, firstName = '') {
+export function playQuiz(kind, onDone, firstName = '', savedKey = null) {
   const quiz = QUIZZES[kind];
   const back = h('div', { class: 'game-overlay' });
   document.body.appendChild(back);
   document.body.classList.add('noscroll', 'night');
-  const st = { step: 'intro', i: 0, answers: [], picked: null, res: null };
+  const st = savedKey && quiz.results[savedKey] ? { step: 'result', i: 0, answers: [], picked: null, res: { key: savedKey, ok: true, already: true, coins: 0 } } : { step: 'intro', i: 0, answers: [], picked: null, res: null };
   const close = () => {
     document.removeEventListener('keydown', onKey);
     back.remove(); document.body.classList.remove('noscroll', 'night');
@@ -29,7 +29,7 @@ export function playQuiz(kind, onDone, firstName = '') {
   const intro = () => h('main', { class: 'show-main intro' },
     h('p', { class: 'eyebrow light rise' }, 'Udayan game'),
     h('h1', { class: 'display xl rise', style: { '--d': '80ms' } }, 'Find the ', h('em', {}, 'artist'), ' within you'),
-    h('p', { class: 'lede rise', style: { '--d': '160ms' } }, `Three quick questions. Discover what kind of ${quiz.noun} you are — your first play of each game earns coins.`),
+    h('p', { class: 'lede rise', style: { '--d': '160ms' } }, `Three quick questions. Discover what kind of ${quiz.noun} you are — you can play each game once, and your first play earns coins.`),
     h('div', { class: 'preview-orbs rise', style: { '--d': '220ms' }, 'aria-hidden': 'true' }, Object.values(quiz.results).map((r) => h('span', { style: { '--g1': r.grad[0], '--g2': r.grad[1] } }, icon(r.ic, 22)))),
     h('button', { class: 'btn primary block lg rise', style: { '--d': '280ms' }, onClick: () => { st.step = 'q'; st.i = 0; st.answers = []; st.picked = null; draw(); } }, 'Start', icon('arrow', 20)));
 
@@ -55,7 +55,7 @@ export function playQuiz(kind, onDone, firstName = '') {
       st.step = 'result'; st.fresh = true; draw();
       try {
         const r = await rpc('udayan_game_play', { p_token: student.token, p_quiz: kind, p_result: key, p_answers: { picks: st.answers } });
-        st.res = { key, ...r, pending: false };
+        st.res = { ...r, key: r.already && r.result ? r.result : key, pending: false };
         if (r.ok && r.coins) setTimeout(() => confetti(back.querySelector('.rc-ic'), 60), 150);
       } catch (e) { st.res = { key, ok: false, pending: false, message: e.message }; toast(e.message, 'warn'); }
       draw();
@@ -66,7 +66,7 @@ export function playQuiz(kind, onDone, firstName = '') {
     const r = quiz.results[st.res.key];
     const banner = st.res.pending ? h('div', { class: 'game-reward wait' }, 'Saving your result…')
       : st.res.ok && st.res.coins ? h('div', { class: 'game-reward win' }, coin(26), h('b', {}, `+${st.res.coins} coins`), h('span', {}, 'for your first play'))
-      : st.res.ok ? h('div', { class: 'game-reward' }, h('span', {}, 'Coins are paid on your first play of each game — replay for fun any time.'))
+      : st.res.ok ? h('div', { class: 'game-reward' }, h('span', {}, 'Each game can be played once — this is your saved result. Share it with your friends!'))
       : h('div', { class: 'game-reward wait' }, st.res.message || 'Could not save this result.');
     return h('main', { class: 'show-main result' },
       h('article', { class: 'result-card rise', style: { '--g1': r.grad[0], '--g2': r.grad[1] } },
@@ -77,7 +77,7 @@ export function playQuiz(kind, onDone, firstName = '') {
       h('div', { class: 'row gap rise', style: { '--d': '160ms' } },
         h('button', { class: 'btn glass grow', onClick: () => shareAchievement({ r, noun: quiz.noun, first: firstName || 'My', link: `${location.origin}/#/show` }) }, icon('share', 18), 'Share achievement'),
         h('button', { class: 'btn primary grow', onClick: close }, 'Done')),
-      h('button', { class: 'linkbtn light center', onClick: () => { st.step = 'q'; st.i = 0; st.answers = []; st.res = null; draw(); } }, 'Play again'));
+      null);
   };
 
   draw();

@@ -17,6 +17,7 @@ end $$;
 truncate udayan.attendance, udayan.ledger, udayan.task_claims, udayan.task_opens, udayan.game_plays, udayan.redemptions, udayan.lead_entries, udayan.leads,
          udayan.artists, udayan.shows, udayan.session_overrides, udayan.enrollments, udayan.sessions, udayan.owner_attempts,
          udayan.students restart identity cascade;
+update udayan.settings set value = 'false' where key = 'approval_required';
 
 do $$
 declare
@@ -60,7 +61,7 @@ begin
   perform pg_temp.ok((r->>'ok')::boolean and (r->>'is_new')::boolean, 'login: new student created');
   tok := r->>'token';
   r := public.udayan_me(tok);
-  perform pg_temp.ok((r->>'balance')::int = 20, 'welcome coins granted');
+  perform pg_temp.ok((r->>'balance')::int = 100, 'welcome coins granted');
   perform pg_temp.ok(jsonb_array_length(r->'classes') = 4, 'enrolled classes returned');
   r := public.udayan_student_login('+91 98111 11111');
   perform pg_temp.ok((r->>'ok')::boolean and not (r->>'is_new')::boolean, 'login: same phone logs back in (no duplicate)');
@@ -73,9 +74,9 @@ begin
   r := public.udayan_mark_attendance(tok, cid_none);
   perform pg_temp.ok(r->>'error' = 'NOT_LIVE', 'attendance: blocked on a non-class day');
   r := public.udayan_mark_attendance(tok, cid_live);
-  perform pg_temp.ok((r->>'ok')::boolean and (r->>'pending')::boolean and udayan.balance(udayan.student_id(tok)) = 20, 'attendance: marked, coins wait for the front desk');
+  perform pg_temp.ok((r->>'ok')::boolean and (r->>'pending')::boolean and udayan.balance(udayan.student_id(tok)) = 100, 'attendance: marked, coins wait for the front desk');
   perform pg_temp.confirm(udayan.student_id(tok), cid_live);
-  perform pg_temp.ok(udayan.balance(udayan.student_id(tok)) = 30, 'attendance: +10 coins once confirmed');
+  perform pg_temp.ok(udayan.balance(udayan.student_id(tok)) = 150, 'attendance: +50 coins once confirmed');
   r := public.udayan_mark_attendance(tok, cid_live);
   perform pg_temp.ok(r->>'error' = 'ALREADY', 'attendance: only once a day per class');
   r := public.udayan_mark_attendance(tok, cid_soon);
@@ -100,7 +101,7 @@ begin
   r := public.udayan_mark_attendance(tok, cid_live);
   r := pg_temp.confirm(sid, cid_live);
   perform pg_temp.ok(udayan.level_info((select count(*) from udayan.attendance where student_id = sid)::int)->>'name' = 'Flow', 'level: 5th class levels up to Flow');
-  perform pg_temp.ok(udayan.balance(sid) = bal + 10 + 25, 'level: +10 attendance +25 level bonus');
+  perform pg_temp.ok(udayan.balance(sid) = bal + 50 + 125, 'level: +50 attendance +125 level bonus');
 
   -- streak: 4 consecutive weeks
   delete from udayan.attendance where student_id = sid;
@@ -112,7 +113,8 @@ begin
   r := pg_temp.confirm(sid, cid_live);
   perform pg_temp.ok(exists (select 1 from jsonb_array_elements(r->'bonuses') b where b->>'kind' = 'streak'), 'streak: 4th consecutive week pays +20');
 
-  -- tasks
+  -- tasks (the Instagram-follow task was removed from the product, its code-verified mechanism still works)
+  update udayan.tasks set deleted_at = null where title like 'Follow%';
   r := public.udayan_tasks(tok);
   perform pg_temp.ok(jsonb_array_length(r->'tasks') = 4, 'tasks: 4 seeded');
   perform pg_temp.ok((r->'tasks'->0->>'url') like 'https://instagram.com/%' or (r->'tasks'->0->>'url') like 'https://search.google.com/%', 'tasks: url placeholders resolved');
@@ -132,7 +134,7 @@ begin
   r := public.udayan_task_claim(tok, tid, 'canvas', 'not a handle!');
   perform pg_temp.ok(r->>'error' = 'BAD_HANDLE', 'verify: invalid Instagram handle refused');
   r := public.udayan_task_claim(tok, tid, ' canvas ', '@Aryan.S');
-  perform pg_temp.ok(r->>'status' = 'approved' and udayan.balance(sid) = bal + 10, 'verify: right code + handle pays instantly, no owner step');
+  perform pg_temp.ok(r->>'status' = 'approved' and udayan.balance(sid) = bal + 50, 'verify: right code + handle pays instantly, no owner step');
   r := public.udayan_task_claim(tok, tid, 'CANVAS', 'aryan.s');
   perform pg_temp.ok(r->>'error' = 'ALREADY', 'task: cannot claim twice');
 
@@ -159,18 +161,18 @@ begin
   -- games
   bal := udayan.balance(sid);
   r := public.udayan_game_play(tok, 'music', 'soul', '{"picks":["a","b","c"]}');
-  perform pg_temp.ok((r->>'first')::boolean and (r->>'coins')::int = 5 and udayan.balance(sid) = bal + 5, 'game: first play of a quiz pays +5');
+  perform pg_temp.ok((r->>'first')::boolean and (r->>'coins')::int = 25 and udayan.balance(sid) = bal + 25, 'game: first play of a quiz pays +25');
   r := public.udayan_game_play(tok, 'music', 'raga', null);
-  perform pg_temp.ok(not (r->>'first')::boolean and (r->>'coins')::int = 0 and udayan.balance(sid) = bal + 5, 'game: replays are free but not paid');
+  perform pg_temp.ok(not (r->>'first')::boolean and (r->>'coins')::int = 0 and (r->>'already')::boolean and r->>'result' = 'soul' and udayan.balance(sid) = bal + 25, 'game: a second play is refused, the saved result comes back');
   r := public.udayan_game_play(tok, 'music', 'dreamer', null);
   perform pg_temp.ok(r->>'error' = 'BAD_GAME', 'game: result must belong to the quiz');
   r := public.udayan_game_play(tok, 'chess', 'soul', null);
   perform pg_temp.ok(r->>'error' = 'BAD_GAME', 'game: unknown quiz refused');
   r := public.udayan_game_play(tok, 'art', 'bold', null);
-  perform pg_temp.ok((r->>'coins')::int = 5, 'game: art quiz pays too');
+  perform pg_temp.ok((r->>'coins')::int = 25, 'game: art quiz pays too');
   r := public.udayan_games(tok);
-  perform pg_temp.ok((r->'quizzes'->0->>'plays')::int = 2 and r->'quizzes'->0->>'latest' = 'raga' and jsonb_array_length(r->'history') = 3, 'game: results + history are kept');
-  perform pg_temp.ok(udayan.balance(sid) = bal + 10, 'game: balance matches');
+  perform pg_temp.ok((r->'quizzes'->0->>'plays')::int = 1 and r->'quizzes'->0->>'latest' = 'soul' and jsonb_array_length(r->'history') = 2, 'game: one play per game, result kept');
+  perform pg_temp.ok(udayan.balance(sid) = bal + 50, 'game: balance matches');
 
   -- owner
   r := public.udayan_owner_login('0000');
@@ -184,14 +186,14 @@ begin
   claim := (r->'claims'->0->>'id')::bigint;
   bal := udayan.balance(sid);
   perform public.udayan_o_claim_decide(otok, claim, true);
-  perform pg_temp.ok(udayan.balance(sid) = bal + 10, 'owner: approving credits the coins');
+  perform pg_temp.ok(udayan.balance(sid) = bal + 50, 'owner: approving credits the coins');
   r := public.udayan_o_claim_decide(otok, claim, true);
   perform pg_temp.ok(not (r->>'ok')::boolean, 'owner: cannot approve twice');
   r := public.udayan_o_task_add(otok, 'Refer a friend', 'Bring a friend', 30, 'example.com/x', 'owner', 'friends');
   perform pg_temp.ok((r->>'ok')::boolean, 'owner: add task');
   r := public.udayan_o_task_add(otok, 'x', null, 5);
   perform pg_temp.ok(not (r->>'ok')::boolean, 'owner: short title refused');
-  r := public.udayan_o_task_add(otok, 'Too rich', null, 5000);
+  r := public.udayan_o_task_add(otok, 'Too rich', null, 50000);
   perform pg_temp.ok(not (r->>'ok')::boolean, 'owner: absurd coins refused');
   perform pg_temp.ok((select url from udayan.tasks where title = 'Refer a friend') = 'https://example.com/x', 'owner: url gets https://');
   perform public.udayan_o_task_delete(otok, (select id from udayan.tasks where title = 'Refer a friend'));
@@ -203,7 +205,7 @@ begin
   insert into udayan.ledger (student_id, delta, reason, label) values (sid, 500, 'welcome', 'test top-up');
   bal := udayan.balance(sid);
   r := public.udayan_redeem(tok, (select id from udayan.rewards where title = 'Scented candle'));
-  perform pg_temp.ok((r->>'ok')::boolean and (r->>'code') ~ '^UD-[A-Z0-9]{5}$' and udayan.balance(sid) = bal - 150, 'redeem: coins deducted, voucher code issued');
+  perform pg_temp.ok((r->>'ok')::boolean and (r->>'code') ~ '^UD-[A-Z0-9]{5}$' and udayan.balance(sid) = bal - 750, 'redeem: coins deducted, voucher code issued');
   perform pg_temp.ok((select count(*) from udayan.redemptions where status = 'pending') = 1, 'redeem: voucher pending');
   perform public.udayan_o_voucher_give(otok, (select id from udayan.redemptions limit 1));
   perform pg_temp.ok((select status from udayan.redemptions limit 1) = 'given', 'owner: voucher marked given');
@@ -299,7 +301,7 @@ begin
   -- direct table access is impossible for the API roles
   perform pg_temp.ok(not has_table_privilege('anon', 'udayan.students', 'select'), 'security: anon has no table grants');
   perform pg_temp.ok(not has_schema_privilege('anon', 'udayan', 'usage'), 'security: anon has no schema usage');
-  perform pg_temp.ok(has_function_privilege('anon', 'public.udayan_student_login(text,text,bigint[])', 'execute'), 'security: anon can execute login');
+  perform pg_temp.ok(has_function_privilege('anon', 'public.udayan_student_login(text,text,bigint[],text[])', 'execute'), 'security: anon can execute login');
   perform pg_temp.ok(not has_function_privilege('anon', 'udayan.owner_check(text)', 'execute'), 'security: anon cannot execute internal helpers');
 end $$;
 

@@ -1,3 +1,4 @@
+update udayan.settings set value = 'false' where key = 'approval_required';
 -- front desk verification, terms, feedback, event feedback, dance game. Time-independent (uses a manual class override).
 do $$
 declare ot text := (public.udayan_owner_login('1234')->>'token'); st jsonb; sid bigint; tok text; cid bigint; r jsonb; at_ text; n int; code text; eid bigint;
@@ -33,21 +34,21 @@ begin
 
   -- admin confirms: coins paid exactly once
   assert (public.udayan_a_mark(at_, cid, sid, true)->>'state') = 'present';
-  assert udayan.balance(sid) = n + 10, 'coins after confirm';
+  assert udayan.balance(sid) = n + 50, 'coins after confirm';
   perform public.udayan_a_mark(at_, cid, sid, true);
-  assert udayan.balance(sid) = n + 10, 'no double pay';
+  assert udayan.balance(sid) = n + 50, 'no double pay';
   assert (public.udayan_a_mark(at_, cid, sid, false)->>'error') = 'CONFIRMED', 'cannot un-confirm';
 
   -- admin marks absent a second student who self-marked; coins never paid and tapping again is refused
   declare tok2 text := public.udayan_student_login('9811122244', 'Other Pupil', array[cid])->>'token'; sid2 bigint; begin
     sid2 := udayan.student_id(tok2); perform public.udayan_mark_attendance(tok2, cid);
     assert (public.udayan_a_mark(at_, cid, sid2, false)->>'state') = 'absent';
-    assert udayan.balance(sid2) = 20, 'welcome coins only';
+    assert udayan.balance(sid2) = 100, 'welcome coins only';
     assert (public.udayan_mark_attendance(tok2, cid)->>'error') = 'REJECTED';
     assert (select count(*) from udayan.attendance where student_id = sid2) = 0;
     -- admin can fix a mistake: present after absent
     assert (public.udayan_a_mark(at_, cid, sid2, true)->>'state') = 'present';
-    assert udayan.balance(sid2) = 30;
+    assert udayan.balance(sid2) = 150;
   end;
 
   -- feedback appears only 15 min after the class ends, once per class per day
@@ -70,7 +71,7 @@ begin
   assert (public.udayan_feedback_public('NOPE', 4, null)->>'error') = 'NOT_FOUND';
 
   -- dance game
-  assert (public.udayan_game_play(tok, 'dance', 'flow', null)->>'coins')::int = 5, 'dance pays on first play';
+  assert (public.udayan_game_play(tok, 'dance', 'flow', null)->>'coins')::int = 25, 'dance pays on first play';
   assert (public.udayan_game_play(tok, 'dance', 'bogus', null)->>'error') = 'BAD_GAME';
 
   -- owner clears the PIN -> admin sessions die and login is off again

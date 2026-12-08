@@ -66,7 +66,7 @@ export async function renderShow(root, route) {
       try {
         const res = await captureSafe({ p_code: code || null, p_name: nm, p_phone: ph, p_answers: null, p_result: null, p_consent: true });
         if (!res.ok) { err.textContent = res.message || 'Something is off — try again.'; btn.disabled = false; btn.classList.remove('busy'); return; }
-        st.who = { name: nm, phone: ph, key: null, already: res.already };
+        st.who = { name: nm, phone: ph, key: res.result || null, already: res.already };
         try { localStorage.setItem(store, JSON.stringify(st.who)); } catch { /* private mode */ }
         st.step = 'in'; st.fresh = true; haptic(25); draw();
       } catch (ex) { err.textContent = ex.message; btn.disabled = false; btn.classList.remove('busy'); }
@@ -85,7 +85,10 @@ export async function renderShow(root, route) {
       h('p', { class: 'eyebrow light rise' }, st.who.already ? 'Already checked in' : 'You’re checked in'),
       h('h1', { class: 'display xl rise', style: { '--d': '80ms' } }, `Welcome, `, h('em', {}, first)),
       h('p', { class: 'lede rise', style: { '--d': '140ms' } }, `Your attendance${info.found ? ` for ${info.artist}’s show` : ''} is recorded. Enjoy the evening — we’ll WhatsApp you a quick feedback link afterwards.`),
-      h('button', { class: 'btn primary block lg rise', style: { '--d': '220ms' }, onClick: () => { st.step = 'intro'; draw(); } }, 'Play the game', icon('arrow', 20)),
+      st.who.key
+        ? h('button', { class: 'btn primary block lg rise', style: { '--d': '220ms' }, onClick: () => { st.step = 'result'; draw(); } }, 'See my result', icon('arrow', 20))
+        : h('button', { class: 'btn primary block lg rise', style: { '--d': '220ms' }, onClick: () => { st.step = 'intro'; draw(); } }, 'Play the game', icon('arrow', 20)),
+      st.who.key && h('p', { class: 'fine dark center rise', style: { '--d': '260ms' } }, 'The game can be played once per number — this is your saved result.'),
       info.instagram && h('a', { class: 'btn glass block rise', style: { '--d': '280ms' }, href: `https://instagram.com/${info.instagram}`, target: '_blank', rel: 'noopener noreferrer' }, icon('instagram', 18), 'Follow us'));
   };
 
@@ -112,6 +115,12 @@ export async function renderShow(root, route) {
         h('div', { class: 'opt-art' }, o.scene ? fromSvg(scene(o.scene)) : o.orb ? fromSvg(scene('orb', o.orb[0], o.orb[1])) : h('div', { class: 'opt-ic' }, icon(o.icon, 38))),
         h('span', { class: 'opt-label' }, o.label)))));
   };
+  // the result is stored against this number — one play per number, ever; the server may answer with the earlier result
+  const savePlay = (k, picks) => {
+    captureSafe({ p_code: code || null, p_name: st.who.name, p_phone: st.who.phone, p_answers: { picks }, p_result: k, p_consent: true })
+      .then((res) => { if (res && res.result && res.result !== st.who.key) { st.who.key = res.result; try { localStorage.setItem(store, JSON.stringify(st.who)); } catch { /* private mode */ } draw(); } })
+      .catch(() => { /* kept for later by captureSafe */ });
+  };
   const pick = (o, el) => {
     if (st.picked) return;
     st.picked = o.key; haptic(14);
@@ -119,7 +128,7 @@ export async function renderShow(root, route) {
     document.querySelectorAll('.opt').forEach((b) => b !== el && b.classList.add('dim'));
     setTimeout(() => {
       st.answers.push(o.key); st.picked = null;
-      if (st.i + 1 < quiz.questions.length) { st.i += 1; } else if (st.who) { st.who.key = score(kind, st.answers).key; try { localStorage.setItem(store, JSON.stringify(st.who)); } catch { /* private mode */ } st.step = 'result'; st.fresh = true; } else { st.step = 'gate'; }
+      if (st.i + 1 < quiz.questions.length) { st.i += 1; } else if (st.who) { const k = score(kind, st.answers).key; st.who.key = k; try { localStorage.setItem(store, JSON.stringify(st.who)); } catch { /* private mode */ } st.step = 'result'; st.fresh = true; savePlay(k, st.answers.slice()); } else { st.step = 'gate'; }
       draw();
     }, 420);
   };
@@ -161,14 +170,16 @@ export async function renderShow(root, route) {
   // ── result ──
   const result = () => {
     const who = st.who;
-    const r = quiz.results[who.key] || Object.values(quiz.results)[0];
+    const rq = QUIZZES.music.results[who.key] ? QUIZZES.music : QUIZZES.art.results[who.key] ? QUIZZES.art : quiz;
+    const rkind = rq === QUIZZES.art ? 'art' : 'music';
+    const r = rq.results[who.key] || Object.values(rq.results)[0];
     const first = who.name.split(' ')[0];
     const wa = info.whatsapp ? `https://wa.me/${info.whatsapp}?text=${encodeURIComponent(`Hi Udayan! I'm ${who.name}.${info.found ? ` I came to ${info.artist}'s show.` : ''} The quiz said I'm "${r.name}" — I'd love to book ${r.cta}.`)}` : null;
     const link = `${location.origin}/#/show`;
-    const share = () => shareAchievement({ r, noun: quiz.noun, first, link });
+    const share = () => shareAchievement({ r, noun: rq.noun, first, link });
     return h('main', { class: 'show-main result' },
       h('article', { class: 'result-card rise', style: { '--g1': r.grad[0], '--g2': r.grad[1] } },
-        h('div', { class: 'rc-top' }, h('span', {}, `Your ${quiz.noun} type`), h('img', { src: '/assets/logo-light.png', alt: '', height: 22, style: { height: '22px', width: 'auto' } })),
+        h('div', { class: 'rc-top' }, h('span', {}, `Your ${rq.noun} type`), h('img', { src: '/assets/logo-light.png', alt: '', height: 22, style: { height: '22px', width: 'auto' } })),
         h('div', { class: 'rc-ic' }, icon(r.ic, 38)),
         h('h2', { class: 'display rc-name' }, r.name),
         h('p', { class: 'rc-tag' }, `“${r.tagline}”`),
@@ -179,7 +190,7 @@ export async function renderShow(root, route) {
           h('p', { class: 'muted-l' }, 'We’ll WhatsApp you the date before tickets open to everyone.')),
         h('div', { class: 'pass-stub' }, h('small', {}, 'Next show'), h('b', {}, `+91 ••••• ••${who.phone.slice(-3)}`), coin(22))),
       h('section', { class: 'match rise', style: { '--d': '200ms' } },
-        h('div', { class: 'match-ic' }, icon(kind === 'art' ? 'brush' : 'music', 22)),
+        h('div', { class: 'match-ic' }, icon(rkind === 'art' ? 'brush' : 'music', 22)),
         h('div', { class: 'grow' }, h('p', { class: 'eyebrow light' }, 'Your match at Udayan'), h('h4', {}, r.match), h('p', { class: 'muted-l' }, 'Try a class free — no commitment.')),
         wa && h('a', { class: 'btn primary sm', href: wa, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 16), 'Book trial')),
       h('div', { class: 'row gap rise', style: { '--d': '260ms' } },

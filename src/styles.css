@@ -411,3 +411,12 @@ body[data-mode=admin] { background: #F3EDE1; }
 @media (max-width: 360px) { .tab { font-size: 9.5px; } .tab .ico { width: 19px; height: 19px; } }
 
 .att-btn { margin: 12px 0 4px; justify-content: center; gap: 8px; } .att-n { width: 26px; text-align: right; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; flex: none; } .att-list { max-height: 52dvh; overflow-y: auto; }
+.adm-pick { display: flex; flex-direction: column; gap: 6px; } .adm-select { width: 100%; font: inherit; font-size: 17px; font-weight: 600; padding: 14px 16px; border-radius: 14px; border: 1.5px solid var(--line); background: #fff; color: var(--ink); }
+.adm-b.ex { font-size: 13px; font-weight: 700; } .adm-b.ex:hover, .adm-b.ex.on { background: #a9640b; color: #fff; border-color: #a9640b; }
+.srow.is-blocked { opacity: .55; } .wa-btn { background: #1f8a4c; color: #fff; border-color: #1f8a4c; gap: 6px; white-space: nowrap; } .wa-btn:hover { filter: brightness(1.08); }
+.appr-card { border: 1.5px solid #e3b341; background: #fffaf0; } .loy-row { width: 100%; text-align: left; background: transparent; border: 0; cursor: pointer; gap: 10px; } .fine.warn { color: #a9640b; }
+.pend-view { max-width: 460px; margin: 0 auto; padding: 56px 24px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+.loy-card { padding: 16px; display: flex; flex-direction: column; gap: 10px; } .loy-ic { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; background: var(--ink); color: #fff; margin-right: 8px; vertical-align: middle; }
+.loy-dots { display: flex; gap: 5px; } .loy-dots i { flex: 1; height: 8px; border-radius: 4px; background: var(--line); } .loy-dots i.past { background: #1f8a78; } .loy-dots i.now { background: #e3b341; } .loy-dots i.mile { height: 12px; margin-top: -2px; box-shadow: 0 0 0 1.5px var(--ink) inset; }
+.loy-now { margin: 0; font-size: 13.5px; color: #136253; } .loy-now.warn { color: #a8231a; }
+.loy-ms { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1.5px dashed var(--line); } .loy-ms.ready { border-style: solid; border-color: #e3b341; background: #fffaf0; } .loy-ms.got { border-color: #1f8a78; background: #eef8f5; }
