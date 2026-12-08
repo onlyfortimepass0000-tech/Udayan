@@ -16,7 +16,7 @@ const api = async (fn, b = {}) => { const r = await fetch(B + '/rest/v1/rpc/' + 
   // ── new account: welcome → wallet → feedback popup appears; sending stores it; never shown again
   const st = await mk(360, 760);
   await st.goto(B + '/#/'); await st.fill('#f-name', 'Fresh Face'); await st.fill('#f-phone', '98000 55501'); await st.click('button:has-text("Continue")');
-  await st.waitForSelector('.picker'); await st.click('button:has-text("Create my wallet")');
+  await st.waitForSelector('.picker'); await st.click('button:has-text("Send request to studio")');
   await st.waitForSelector('.terms'); await st.check('#terms-ok'); await st.click('.terms .btn.primary');
   await st.waitForSelector('.welcome-coin'); await st.click('button:has-text("Open my wallet")');
   await st.waitForSelector('.fbk-pop', { timeout: 8000 }); await shot(st, 'welcome-popup');
@@ -36,7 +36,7 @@ const api = async (fn, b = {}) => { const r = await fetch(B + '/rest/v1/rpc/' + 
   // skipping counts as answered too
   const st2 = await mk(390, 800);
   await st2.goto(B + '/#/'); await st2.fill('#f-name', 'Skip Face'); await st2.fill('#f-phone', '98000 55502'); await st2.click('button:has-text("Continue")');
-  await st2.waitForSelector('.picker'); await st2.click('button:has-text("Create my wallet")'); await st2.waitForSelector('.terms'); await st2.check('#terms-ok'); await st2.click('.terms .btn.primary');
+  await st2.waitForSelector('.picker'); await st2.click('button:has-text("Send request to studio")'); await st2.waitForSelector('.terms'); await st2.check('#terms-ok'); await st2.click('.terms .btn.primary');
   await st2.waitForSelector('.welcome-coin'); await st2.click('button:has-text("Open my wallet")'); await st2.waitForSelector('.fbk-pop'); await st2.click('button:has-text("Not now")');
   await st2.waitForSelector('.fbk-pop', { state: 'detached' }); await st2.reload(); await st2.waitForSelector('.tabbar'); await st2.waitForTimeout(2500);
   assert.ok(!(await st2.$('.fbk-pop')), 'skip not asked again');

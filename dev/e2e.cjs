@@ -53,7 +53,7 @@ const log = (m) => console.log(`  ✓ ${m}`);
   await shot('student-pick-classes');
   await page.click(`.pick:has-text("Live Watercolour Lab")`);
   await page.click(`.pick:has-text("${otherClass.name}")`);
-  await page.click('button:has-text("Create my wallet")');
+  await page.click('button:has-text("Send request to studio")');
   // first-time numbers wait for the owner's OK (one-time), then walk in by themselves
   await page.waitForSelector('.pending');
   assert.equal((await api('udayan_o_approvals', { p_token: owner.token })).rows.length, 1, 'owner sees one waiting request');
