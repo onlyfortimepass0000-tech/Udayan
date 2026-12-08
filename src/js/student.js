@@ -213,7 +213,7 @@ async function classStep(nm, ph) {
   let info;
   try { info = await rpc('udayan_public_info'); } catch (e) { return toast(e.message); }
   const picker = classPicker(info.classes, []);
-  const btn = h('button', { class: 'btn primary block lg' }, 'Create my wallet');
+  const btn = h('button', { class: 'btn primary block lg' }, 'Send request to studio');
   btn.onclick = async () => {
     btn.disabled = true;
     try {
@@ -226,6 +226,7 @@ async function classStep(nm, ph) {
   mount(root, h('div', { class: 'app step' },
     h('button', { class: 'linkback', onClick: loginView }, icon('back', 18), 'Back'),
     h('p', { class: 'eyebrow' }, 'Step 2 of 2'),
+    h('div', { class: 'card pad' }, h('b', {}, 'You’re not in yet.'), h('p', { class: 'muted' }, 'This number isn’t registered. Pick your classes and send a request. You get in once the studio approves it.')),
     h('h1', { class: 'display sm' }, `Hi ${nm.split(' ')[0]}! Which classes do you attend?`),
     h('p', { class: 'lede' }, 'We’ll show your attendance button only for these. Interested in something that isn’t scheduled yet? Tap it — we plan new classes from this.'),
     picker.el,
