@@ -71,7 +71,7 @@ async function load(t, quiet = false) {
     if (t === 'students') [O.students, O.people, O.demand, O.fb, O.appr] = await Promise.all([rpc('udayan_o_students', { p_token: T() }), rpc('udayan_o_people', { p_token: T() }), rpc('udayan_o_demand', { p_token: T() }), rpc('udayan_o_feedback', { p_token: T() }), rpc('udayan_o_approvals', { p_token: T() })]);
     if (t === 'crowd') { [O.crowd, O.leads, O.efb] = await Promise.all([rpc('udayan_o_crowd', { p_token: T() }), rpc('udayan_o_leads', { p_token: T(), p_q: O.leadQ || null, p_limit: 40, p_offset: 0, p_scope: O.leadScope }), rpc('udayan_o_event_feedback', { p_token: T(), p_days_ago: O.efbDay })]); O.leadOffset = 0; }
     if (t === 'rewards') [O.vouchers, O.loy] = await Promise.all([rpc('udayan_o_vouchers', { p_token: T() }), rpc('udayan_o_loyalty', { p_token: T() })]);
-    if (t === 'settings') [O.settings, O.admin] = await Promise.all([rpc('udayan_o_settings', { p_token: T() }), rpc('udayan_o_admin_status', { p_token: T() })]);
+    if (t === 'settings') [O.settings, O.admin, O.ref] = await Promise.all([rpc('udayan_o_settings', { p_token: T() }), rpc('udayan_o_admin_status', { p_token: T() }), rpc('udayan_o_referral_settings', { p_token: T() })]);
     if (O.tab === t || t === 'today') { if (O.tab === t) draw(quiet); }
     if (t !== 'today' && !O.att) { O.att = await rpc('udayan_o_attendance', { p_token: T(), p_day: null }); draw(true); }
   } catch (e) { if (e.code !== 'UNAUTHORIZED') toast(e.message, 'warn'); }
@@ -300,19 +300,50 @@ function demandView() {
 async function ownerClasses() { if (!O.classList) O.classList = (await rpc('udayan_public_info')).classes; return O.classList; }
 async function studentForm(s) {
   const classes = await ownerClasses();
-  let picked = new Set();
-  if (s) { try { picked = new Set((await rpc('udayan_o_student_classes', { p_token: T(), p_student_id: s.id })).class_ids); } catch (e) { toast(e.message, 'warn'); return; } }
+  let picked = new Set(), kinds = new Set(), det = null;
+  if (s) { try { det = await rpc('udayan_o_student_detail', { p_token: T(), p_student_id: s.id }); picked = new Set(det.class_ids); kinds = new Set(det.kinds); } catch (e) { toast(e.message, 'warn'); return; } }
   const nm = h('input', { class: 'input', value: s ? s.name : '', maxlength: 60, placeholder: 'Full name', 'aria-label': 'Name' });
   const ph = h('input', { class: 'input', value: s ? s.phone : '', inputmode: 'numeric', maxlength: 14, placeholder: '10-digit mobile number', 'aria-label': 'Mobile number' });
-  const chips = h('div', { class: 'chips' }, classes.map((c) => { const b = h('button', { type: 'button', class: `chip btn-chip ${picked.has(c.id) ? 'on' : ''}`, 'aria-pressed': picked.has(c.id), onClick: () => { picked.has(c.id) ? picked.delete(c.id) : picked.add(c.id); b.classList.toggle('on'); b.setAttribute('aria-pressed', picked.has(c.id)); } }, c.name); return b; }));
+  const toggle = (set, id, b) => { set.has(id) ? set.delete(id) : set.add(id); b.classList.toggle('on'); b.setAttribute('aria-pressed', set.has(id)); };
+  const chips = h('div', { class: 'chips' }, classes.map((c) => { const b = h('button', { type: 'button', class: `chip btn-chip ${picked.has(c.id) ? 'on' : ''}`, 'aria-pressed': picked.has(c.id), onClick: () => toggle(picked, c.id, b) }, c.name); return b; }));
+  const kindChips = h('div', { class: 'chips' }, [['art', 'Art'], ['music', 'Music'], ['dance', 'Dance']].map(([k, l]) => { const b = h('button', { type: 'button', class: `chip btn-chip ${kinds.has(k) ? 'on' : ''}`, 'aria-pressed': kinds.has(k), onClick: () => toggle(kinds, k, b) }, l); return b; }));
+  const rc = h('input', { class: 'input', placeholder: 'Friend’s code (optional), e.g. UDK7M2P', maxlength: 10, 'aria-label': 'Friend’s referral code' });
+  const REF = { waiting: 'waiting for first class', paid: `paid ${det?.referral_coins ?? ''} coins`, over_limit: 'over the limit, not paid', removed: 'cancelled' };
+  let refBox = null;
+  if (det && det.referrer && det.referral_state) {
+    refBox = h('div', { class: 'ref-line' }, icon('friends', 16), h('span', { class: 'grow' }, `Referred by ${det.referrer} · ${REF[det.referral_state] || ''}`),
+      det.referral_state === 'paid' || det.referral_state === 'removed' ? null : h('button', { type: 'button', class: 'linkbtn', onClick: async () => { const r = await rpc('udayan_o_referral_remove', { p_token: T(), p_student_id: s.id }); if (!r.ok) { toast(r.message, 'warn'); return; } toast('Referral removed'); refBox.remove(); } }, 'Remove'));
+  }
+  const showCode = !det || !det.referrer || det.referral_state === 'removed';
   const err = h('p', { class: 'form-err' }); const save = h('button', { class: 'btn primary block lg' }, s ? 'Save changes' : 'Add student');
-  const close = sheet({ title: s ? `Edit ${s.name}` : 'Add a student', sub: s ? 'Change the name, number or batches.' : 'They are added as an approved student, ready to sign in with this number.',
-    body: h('div', { class: 'stack' }, h('label', { class: 'field' }, h('span', {}, 'Name'), nm), h('label', { class: 'field' }, h('span', {}, 'Mobile number'), ph), h('div', {}, h('span', { class: 'eyebrow' }, 'Batches'), chips), err, save) });
+  const coinsRow = det ? h('div', { class: 'ref-line' }, icon('star', 16), h('span', { class: 'grow' }, `${det.balance} coins`), h('button', { type: 'button', class: 'btn ghost sm', onClick: () => coinsForm(s, det.balance) }, 'Give / take coins')) : null;
+  const close = sheet({ title: s ? `Edit ${s.name}` : 'Add a student', sub: s ? 'Change anything: name, number, batches, interests.' : 'They are added as an approved student, ready to sign in with this number.', wide: true,
+    body: h('div', { class: 'stack' }, h('label', { class: 'field' }, h('span', {}, 'Name'), nm), h('label', { class: 'field' }, h('span', {}, 'Mobile number'), ph),
+      h('div', {}, h('span', { class: 'eyebrow' }, 'Batches'), chips), h('div', {}, h('span', { class: 'eyebrow' }, 'Interests'), kindChips),
+      refBox, showCode ? h('label', { class: 'field' }, h('span', {}, 'Referred by a friend?'), rc) : null, coinsRow, err, save) });
   save.onclick = async () => {
     err.textContent = ''; save.disabled = true;
-    try { const r = await rpc('udayan_o_student_save', { p_token: T(), p_id: s ? s.id : null, p_name: nm.value, p_phone: ph.value, p_class_ids: [...picked] });
+    try { const r = await rpc('udayan_o_student_save', { p_token: T(), p_id: s ? s.id : null, p_name: nm.value, p_phone: ph.value, p_class_ids: [...picked], p_kinds: [...kinds], p_ref_code: rc.value || null });
       if (!r.ok) { err.textContent = r.message; save.disabled = false; return; }
       close(); toast(s ? 'Student updated' : 'Student added', 'win'); await load('students'); } catch (e) { err.textContent = e.message; save.disabled = false; }
+  };
+}
+function coinsForm(s, balance) {
+  let sign = 1;
+  const amt = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: 1, placeholder: 'Coins', 'aria-label': 'Number of coins' });
+  const why = h('input', { class: 'input', maxlength: 60, placeholder: 'Reason (e.g. Birthday gift, correction)', 'aria-label': 'Reason' });
+  const give = h('button', { type: 'button', class: 'chip btn-chip on' }, 'Give'), take = h('button', { type: 'button', class: 'chip btn-chip' }, 'Take');
+  give.onclick = () => { sign = 1; give.classList.add('on'); take.classList.remove('on'); }; take.onclick = () => { sign = -1; take.classList.add('on'); give.classList.remove('on'); };
+  const err = h('p', { class: 'form-err' }); const save = h('button', { class: 'btn primary block lg' }, 'Save');
+  const close = sheet({ title: `Coins · ${s.name}`, sub: `Current balance ${balance} coins. It shows in their history with your reason.`,
+    body: h('div', { class: 'stack' }, h('div', { class: 'chips' }, give, take), h('label', { class: 'field' }, h('span', {}, 'Coins'), amt), h('label', { class: 'field' }, h('span', {}, 'Reason'), why), err, save) });
+  save.onclick = async () => {
+    err.textContent = ''; const n = Math.floor(Number(amt.value));
+    if (!n || n < 1) { err.textContent = 'Enter a number of coins.'; return; }
+    save.disabled = true;
+    try { const r = await rpc('udayan_o_coins_adjust', { p_token: T(), p_student_id: s.id, p_amount: sign * n, p_reason: why.value });
+      if (!r.ok) { err.textContent = r.message; save.disabled = false; return; }
+      close(); toast(`${sign > 0 ? 'Gave' : 'Took'} ${n} coins · now ${r.balance}`, 'win'); await load('students'); } catch (e) { err.textContent = e.message; save.disabled = false; }
   };
 }
 async function deleteStudent(s) {
@@ -382,8 +413,8 @@ function approvalsCard() {
   };
   return h('section', { class: 'card pad stack appr-card', id: 'approvals' }, secHead('New people waiting for your OK', h('span', { class: 'status wait' }, rows.length)),
     h('p', { class: 'muted' }, 'First-time numbers are held until you approve — a one-time step. They see “request sent” and get in as soon as you approve.'),
-    h('div', { class: 'stack sm' }, rows.map((x) => h('div', { class: 'srow appr-row' }, h('i', { class: 'av', style: { '--h': hue(x.name) } }, initials(x.name)),
-      h('div', { class: 'grow' }, h('b', {}, x.name, x.demo ? h('em', { class: 'demo-tag' }, 'sample') : null), h('small', { class: 'muted' }, `${x.demo ? '•••••' : prettyPhone(x.phone)} · ${ago(x.at)}`), h('small', { class: 'muted' }, x.classes ? `Classes: ${x.classes}` : (x.wants ? `Interested in: ${x.wants}` : 'No class picked'))),
+    h('div', { class: 'stack sm' }, rows.map((x) => h('div', { class: `srow appr-row ${x.referrer ? 'has-ref' : ''}` }, h('i', { class: 'av', style: { '--h': hue(x.name) } }, initials(x.name)),
+      h('div', { class: 'grow' }, h('b', {}, x.name, x.demo ? h('em', { class: 'demo-tag' }, 'sample') : null), x.referrer ? h('div', { class: 'ref-badge' }, icon('friends', 16), `Referred by ${x.referrer}`) : null, h('small', { class: 'muted' }, `${x.demo ? '•••••' : prettyPhone(x.phone)} · ${ago(x.at)}`), h('small', { class: 'muted' }, x.classes ? `Classes: ${x.classes}` : (x.wants ? `Interested in: ${x.wants}` : 'No class picked'))),
       h('button', { class: 'icon-btn deny', 'aria-label': `Decline ${x.name}`, onClick: () => decideNew(x, false) }, icon('x', 18)),
       h('button', { class: 'icon-btn ok', 'aria-label': `Approve ${x.name}`, onClick: () => decideNew(x, true) }, icon('check', 18))))));
 }
@@ -596,6 +627,17 @@ function frontDeskCard() {
     h('hr', { class: 'hair' }), h('h4', {}, 'Terms for daily students'), h('p', { class: 'muted' }, 'Shown once, on a student’s first login. Event guests never see it.'), terms, saveT);
 }
 
+function refCard() {
+  const r = O.ref || { coins: 125, max: 2 };
+  const coins = h('input', { class: 'input', type: 'number', inputmode: 'numeric', value: r.coins, min: 0, max: 5000, 'aria-label': 'Referral reward in coins' });
+  const max = h('input', { class: 'input', type: 'number', inputmode: 'numeric', value: r.max, min: 0, max: 100, 'aria-label': 'Maximum paid referrals per student' });
+  const save = h('button', { class: 'btn ink' }, 'Save referral rules');
+  save.onclick = async () => { save.disabled = true; try { const x = await rpc('udayan_o_referral_settings', { p_token: T(), p_coins: Number(coins.value), p_max: Number(max.value) }); if (!x.ok) toast(x.message, 'warn'); else { O.ref = x; toast('Referral rules saved', 'win'); } } catch (e) { toast(e.message, 'warn'); } save.disabled = false; };
+  return h('section', { class: 'card pad stack' }, secHead('Friend referrals'),
+    h('p', { class: 'muted' }, 'A student shares their code. When the friend’s first class is confirmed final at the front desk, the student who referred them gets the reward. The friend gets the usual welcome coins.'),
+    h('div', { class: 'two' }, h('label', { class: 'field' }, h('span', {}, 'Reward (coins)'), coins), h('label', { class: 'field' }, h('span', {}, 'Max paid referrals per student'), max)), save);
+}
+
 function settingsView() {
   const s = O.settings;
   if (!s) return loading();
@@ -615,6 +657,7 @@ function settingsView() {
       h('label', { class: 'field' }, h('span', {}, 'Instagram handle', ph.instagram ? h('em', { class: 'demo-tag' }, 'placeholder') : null), ig),
       h('label', { class: 'field' }, h('span', {}, 'Google review link', ph.google_review ? h('em', { class: 'demo-tag' }, 'placeholder') : null), gr),
       h('label', { class: 'field' }, h('span', {}, 'WhatsApp number (with 91)'), wa), saveLinks),
+    refCard(),
     h('section', { class: 'card pad stack' }, secHead('Timetable', h('button', { class: 'btn ink sm', onClick: () => classSheet() }, icon('plus', 16), 'Add class')),
       h('p', { class: 'muted' }, 'Attendance buttons only work during these hours (plus 10 minutes before). The times below are samples — set yours.'),
       h('div', { class: 'list flat' }, s.classes.map((c) => h('div', { class: 'srow' }, h('div', { class: `ticket-ic k-${c.kind}` }, icon(KIND[c.kind] || 'brush', 18)), h('div', { class: 'grow' }, h('b', {}, c.name), h('small', { class: 'muted' }, `${fmtDays(c.days)} · ${fmtRange(c.starts, c.ends)}`)), h('button', { class: 'icon-btn', 'aria-label': `Edit ${c.name}`, onClick: () => classSheet(c) }, icon('edit', 18)))))),
