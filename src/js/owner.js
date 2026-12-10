@@ -220,7 +220,6 @@ function studentsView() {
   const d = O.students;
   if (!d) return loading();
   const k = d.kpi;
-  const maxW = Math.max(1, ...d.weekly.map((w) => w.count)), maxC = Math.max(1, ...d.by_class.map((c) => c.count));
   const list = [...d.students].sort((a, b) => new Date(b.joined) - new Date(a.joined)).filter((s) => (O.filter === 'all' ? s.acct !== 'blocked' : O.filter === 'blocked' ? s.acct === 'blocked' : s.acct !== 'blocked' && s.status === O.filter) && (!O.q || (s.name + s.phone).toLowerCase().includes(O.q.toLowerCase())));
   const filters = [['all', 'All', d.students.length], ['active', 'Active', d.students.filter((s) => s.status === 'active').length], ['slipping', 'Slipping', k.slipping], ['new', 'New', d.students.filter((s) => s.status === 'new').length], ['blocked', 'Cancelled', d.students.filter((s) => s.acct === 'blocked').length]];
   const search = h('input', { class: 'input search', type: 'search', placeholder: 'Search name or number', value: O.q, 'aria-label': 'Search students' });
@@ -233,10 +232,8 @@ function studentsView() {
     newSignups(),
     demandView(),
     feedbackView(),
-    h('div', { class: 'grid2' },
-      h('section', { class: 'card pad' }, secHead('Attendance · last 8 weeks'), h('div', { class: 'bars' }, d.weekly.map((w, i) => h('div', { class: 'bcol' }, h('b', {}, w.count || ''), h('i', { class: i === d.weekly.length - 1 ? 'cur' : '', style: { height: Math.max(3, (w.count / maxW) * 100) + '%' } }), h('small', {}, w.week.split(' ')[0]))))),
-      h('section', { class: 'card pad' }, secHead('By class · last 30 days'), h('div', { class: 'hbars' }, d.by_class.map((c) => h('div', { class: 'hrow' }, h('span', {}, c.name), h('div', { class: 'bar' }, h('i', { class: `k-${c.kind}`, style: { width: Math.max(c.count ? 4 : 0, (c.count / maxC) * 100) + '%' } })), h('b', {}, c.count)))))),
-    h('section', {}, h('div', { class: 'row between' }, h('div', { class: 'seg-top' }, [['students', `Students · ${d.students.length}`], ['contacts', `Show-night contacts · ${O.people?.prospects_total ?? 0}`]].map(([id, label]) => h('button', { class: O.seg === id ? 'on' : '', onClick: () => { O.seg = id; draw(true); } }, label)))),
+    h('section', {}, h('div', { class: 'row between' }, h('div', { class: 'seg-top' }, [['students', `Students · ${d.students.length}`], ['contacts', `Show-night contacts · ${O.people?.prospects_total ?? 0}`]].map(([id, label]) => h('button', { class: O.seg === id ? 'on' : '', onClick: () => { O.seg = id; draw(true); } }, label))),
+      h('button', { class: 'btn ink sm', id: O.seg === 'contacts' ? 'add-contact' : 'add-student', onClick: () => (O.seg === 'contacts' ? contactForm(null) : studentForm(null)) }, icon('plus', 16), O.seg === 'contacts' ? 'Add contact' : 'Add student')),
       O.seg === 'contacts' ? contactsList() : [h('div', { class: 'row between' }, h('h3', {}, 'Everyone'), h('span', { class: 'muted' }, `${list.length} shown · newest first`)), search,
       h('div', { class: 'chips filterrow' }, filters.map(([id, label, n]) => h('button', { class: `chip btn-chip ${O.filter === id ? 'on' : ''}`, onClick: () => { O.filter = id; draw(true); } }, label, h('b', {}, n)))),
       list.length ? h('div', { class: 'card list' }, list.map(studentRow)) : h('p', { class: 'muted pad' }, 'No one matches.')]));
@@ -299,12 +296,57 @@ function demandView() {
     d.undecided ? h('p', { class: 'fine' }, `${d.undecided} ${d.undecided === 1 ? 'student hasn’t' : 'students haven’t'} picked any class or interest yet.`) : null);
 }
 
+// ───────── add / edit / remove contacts by hand ─────────
+async function ownerClasses() { if (!O.classList) O.classList = (await rpc('udayan_public_info')).classes; return O.classList; }
+async function studentForm(s) {
+  const classes = await ownerClasses();
+  let picked = new Set();
+  if (s) { try { picked = new Set((await rpc('udayan_o_student_classes', { p_token: T(), p_student_id: s.id })).class_ids); } catch (e) { toast(e.message, 'warn'); return; } }
+  const nm = h('input', { class: 'input', value: s ? s.name : '', maxlength: 60, placeholder: 'Full name', 'aria-label': 'Name' });
+  const ph = h('input', { class: 'input', value: s ? s.phone : '', inputmode: 'numeric', maxlength: 14, placeholder: '10-digit mobile number', 'aria-label': 'Mobile number' });
+  const chips = h('div', { class: 'chips' }, classes.map((c) => { const b = h('button', { type: 'button', class: `chip btn-chip ${picked.has(c.id) ? 'on' : ''}`, 'aria-pressed': picked.has(c.id), onClick: () => { picked.has(c.id) ? picked.delete(c.id) : picked.add(c.id); b.classList.toggle('on'); b.setAttribute('aria-pressed', picked.has(c.id)); } }, c.name); return b; }));
+  const err = h('p', { class: 'form-err' }); const save = h('button', { class: 'btn primary block lg' }, s ? 'Save changes' : 'Add student');
+  const close = sheet({ title: s ? `Edit ${s.name}` : 'Add a student', sub: s ? 'Change the name, number or batches.' : 'They are added as an approved student, ready to sign in with this number.',
+    body: h('div', { class: 'stack' }, h('label', { class: 'field' }, h('span', {}, 'Name'), nm), h('label', { class: 'field' }, h('span', {}, 'Mobile number'), ph), h('div', {}, h('span', { class: 'eyebrow' }, 'Batches'), chips), err, save) });
+  save.onclick = async () => {
+    err.textContent = ''; save.disabled = true;
+    try { const r = await rpc('udayan_o_student_save', { p_token: T(), p_id: s ? s.id : null, p_name: nm.value, p_phone: ph.value, p_class_ids: [...picked] });
+      if (!r.ok) { err.textContent = r.message; save.disabled = false; return; }
+      close(); toast(s ? 'Student updated' : 'Student added', 'win'); await load('students'); } catch (e) { err.textContent = e.message; save.disabled = false; }
+  };
+}
+async function deleteStudent(s) {
+  if (!(await confirmSheet({ title: `Delete ${s.name}?`, sub: 'This removes them for good: their classes, coins and history are deleted. To keep their history, use “Cancel membership” instead.', confirm: 'Delete', danger: true }))) return;
+  try { const r = await rpc('udayan_o_student_delete', { p_token: T(), p_student_id: s.id }); if (!r.ok) { toast(r.message, 'warn'); return; } toast('Student deleted'); await load('students'); } catch (e) { toast(e.message, 'warn'); }
+}
+function contactForm(p) {
+  const nm = h('input', { class: 'input', value: p ? p.name : '', maxlength: 60, placeholder: 'Full name', 'aria-label': 'Name' });
+  const ph = h('input', { class: 'input', value: p ? p.phone : '', inputmode: 'numeric', maxlength: 14, placeholder: '10-digit mobile number', 'aria-label': 'Mobile number' });
+  const err = h('p', { class: 'form-err' }); const save = h('button', { class: 'btn primary block lg' }, p ? 'Save changes' : 'Add contact');
+  const close = sheet({ title: p ? `Edit ${p.name}` : 'Add a contact', sub: 'Show-night contacts are people who are not students yet.',
+    body: h('div', { class: 'stack' }, h('label', { class: 'field' }, h('span', {}, 'Name'), nm), h('label', { class: 'field' }, h('span', {}, 'Mobile number'), ph), err, save) });
+  save.onclick = async () => {
+    err.textContent = ''; save.disabled = true;
+    try { const r = await rpc('udayan_o_lead_save', { p_token: T(), p_old_phone: p ? p.phone : null, p_name: nm.value, p_phone: ph.value });
+      if (!r.ok) { err.textContent = r.message; save.disabled = false; return; }
+      close(); toast(p ? 'Contact updated' : 'Contact added', 'win'); await load('students'); await load('crowd'); } catch (e) { err.textContent = e.message; save.disabled = false; }
+  };
+}
+async function deleteContact(p) {
+  if (!(await confirmSheet({ title: `Remove ${p.name}?`, sub: 'They are deleted from your contacts, along with their show-night entries. This cannot be undone.', confirm: 'Remove', danger: true }))) return;
+  try { const r = await rpc('udayan_o_lead_delete', { p_token: T(), p_phone: p.phone }); if (!r.ok) { toast(r.message, 'warn'); return; } toast('Contact removed'); await load('students'); await load('crowd'); } catch (e) { toast(e.message, 'warn'); }
+}
+const editBtns = (edit, del, label) => [
+  h('button', { class: 'icon-btn', 'aria-label': `Edit ${label}`, title: 'Edit', onClick: edit }, icon('edit', 18)),
+  h('button', { class: 'icon-btn deny', 'aria-label': `Delete ${label}`, title: 'Delete', onClick: del }, icon('trash', 18))];
+
 function contactsList() {
   const rows = O.people?.prospects || [];
   return rows.length ? h('div', { class: 'card list' }, rows.map((p) => h('div', { class: 'srow' }, h('i', { class: 'av', style: { '--h': hue(p.name) } }, initials(p.name)),
     h('div', { class: 'grow' }, h('b', {}, p.name, h('em', { class: 'demo-tag' }, p.demo ? 'sample' : 'show night')), h('small', { class: 'muted' }, p.demo ? '+91 ••••• •••••' : prettyPhone(p.phone)),
       h('small', { class: 'muted' }, `${p.artist ? 'via ' + p.artist : 'walk-in link'}${p.result ? ' · ' + p.result : ''} · ${ago(p.at)}`)),
-    p.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${p.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${p.name}` }, icon('whatsapp', 18)))))
+    p.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${p.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${p.name}` }, icon('whatsapp', 18)),
+    p.demo ? null : editBtns(() => contactForm(p), () => deleteContact(p), p.name))))
     : h('p', { class: 'muted pad' }, 'No show-night contacts yet. People who scan a QR and leave their number appear here until they become students.');
 }
 
@@ -315,6 +357,7 @@ function studentRow(s) {
     h('div', { class: 'grow' }, h('b', {}, s.name, s.demo ? h('em', { class: 'demo-tag' }, 'sample') : null), h('small', { class: 'muted' }, `${s.classes || 'No classes picked'}`), h('small', { class: 'muted' }, `Last class ${last} · ${s.total} total`)),
     h('div', { class: 'srow-r' }, blocked ? h('span', { class: 'status ended' }, 'cancelled') : h('span', { class: `status ${s.status === 'active' ? 'done' : s.status === 'slipping' ? 'ended' : 'wait'}` }, s.status), h('span', { class: 'cost' }, coin(14), num(s.balance))),
     s.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${s.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${s.name}` }, icon('whatsapp', 18)),
+    s.demo ? null : editBtns(() => studentForm(s), () => deleteStudent(s), s.name),
     h('button', { class: `icon-btn ${blocked ? 'ok' : 'deny'}`, 'aria-label': blocked ? `Reinstate ${s.name}` : `Cancel membership of ${s.name}`, title: blocked ? 'Reinstate membership' : 'Cancel membership', onClick: () => blockStudent(s, !blocked) }, icon(blocked ? 'check' : 'x', 18)));
 }
 
@@ -427,7 +470,8 @@ function showCard(s) {
 function leadRow(l) {
   return h('div', { class: 'srow' }, h('i', { class: 'av', style: { '--h': hue(l.name) } }, initials(l.name)),
     h('div', { class: 'grow' }, h('b', {}, l.name, l.student ? h('em', { class: 'demo-tag ok' }, 'student') : null, l.demo ? h('em', { class: 'demo-tag' }, 'sample') : null), h('small', { class: 'muted' }, l.demo ? '+91 ••••• •••••' : prettyPhone(l.phone)), h('small', { class: 'muted' }, `${l.artist ? 'via ' + l.artist : 'walk-in link'}${l.result ? ' · ' + l.result : ''} · ${ago(l.at)}`)),
-    l.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${l.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${l.name}` }, icon('whatsapp', 18)));
+    l.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${l.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${l.name}` }, icon('whatsapp', 18)),
+    l.demo ? null : editBtns(() => contactForm(l), () => deleteContact(l), l.name));
 }
 
 const showUrl = (code) => `${location.origin}/#/show${code ? '/' + code : ''}`;

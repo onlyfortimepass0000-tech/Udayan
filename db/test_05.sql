@@ -32,23 +32,31 @@ begin
   r := public.udayan_a_attendance(at_);
   assert exists (select 1 from jsonb_array_elements(r->'classes') c, jsonb_array_elements(c->'students') s where s->>'name' = 'Test Pupil' and s->>'state' = 'pending'), 'admin sees pending self-mark';
 
-  -- admin confirms: coins paid exactly once
-  assert (public.udayan_a_mark(at_, cid, sid, true)->>'state') = 'present';
-  assert udayan.balance(sid) = n + 50, 'coins after confirm';
+  -- desk tick is tentative: can be undone, and nothing counts (no streak, no class count, no coins) until "Confirm final"
+  assert (public.udayan_a_mark(at_, cid, sid, true)->>'state') = 'ticked';
+  assert (public.udayan_me(tok)->>'count')::int = 0 and (public.udayan_me(tok)->>'streak')::int = 0, 'ticked does not count yet';
+  assert (public.udayan_a_unmark(at_, cid, sid)->>'ok')::boolean, 'tick can be undone';
+  assert (select count(*) from udayan.attendance where student_id = sid) = 0, 'undo clears the student self-mark too';
   perform public.udayan_a_mark(at_, cid, sid, true);
-  assert udayan.balance(sid) = n + 50, 'no double pay';
+  assert (public.udayan_a_finalize(at_, cid, sid)->>'state') = 'present';
+  assert udayan.balance(sid) = n, 'attendance pays no coins';
+  assert (public.udayan_me(tok)->>'count')::int = 1 and (public.udayan_me(tok)->>'streak')::int = 1, 'confirm final updates count and streak';
+  perform public.udayan_a_finalize(at_, cid, sid);
+  assert (public.udayan_me(tok)->>'count')::int = 1, 'confirming twice does not double count';
   assert (public.udayan_a_mark(at_, cid, sid, false)->>'error') = 'CONFIRMED', 'cannot un-confirm';
+  assert (public.udayan_a_unmark(at_, cid, sid)->>'error') = 'CONFIRMED', 'cannot un-tick a confirmed class';
 
-  -- admin marks absent a second student who self-marked; coins never paid and tapping again is refused
+  -- admin marks absent a second student who self-marked; tapping again is refused
   declare tok2 text := public.udayan_student_login('9811122244', 'Other Pupil', array[cid])->>'token'; sid2 bigint; begin
     sid2 := udayan.student_id(tok2); perform public.udayan_mark_attendance(tok2, cid);
     assert (public.udayan_a_mark(at_, cid, sid2, false)->>'state') = 'absent';
     assert udayan.balance(sid2) = 100, 'welcome coins only';
     assert (public.udayan_mark_attendance(tok2, cid)->>'error') = 'REJECTED';
     assert (select count(*) from udayan.attendance where student_id = sid2) = 0;
-    -- admin can fix a mistake: present after absent
-    assert (public.udayan_a_mark(at_, cid, sid2, true)->>'state') = 'present';
-    assert udayan.balance(sid2) = 150;
+    -- admin can fix a mistake: present after absent, then confirm
+    assert (public.udayan_a_mark(at_, cid, sid2, true)->>'state') = 'ticked';
+    assert (public.udayan_a_finalize_all(at_, cid)->>'confirmed')::int = 1, 'confirm all ticked';
+    assert udayan.balance(sid2) = 100, 'still no attendance coins';
   end;
 
   -- feedback appears only 15 min after the class ends, once per class per day

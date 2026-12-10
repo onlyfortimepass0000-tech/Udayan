@@ -1,7 +1,7 @@
 import { rpc, student, remember, ApiError } from './api.js';
 import { playQuiz } from './game.js';
 import { QUIZZES } from './quiz.js';
-import { h, mount, icon, coin, brandMark, toast, sheet, confirmSheet, countUp, confetti, flyCoins, haptic, fmtTime, fmtDays, fmtRange, num, ago, prettyPhone, initials, emptyState, copyText, $ } from './ui.js';
+import { installButton, h, mount, icon, coin, brandMark, toast, sheet, confirmSheet, countUp, confetti, flyCoins, haptic, fmtTime, fmtDays, fmtRange, num, ago, prettyPhone, initials, emptyState, copyText, $ } from './ui.js';
 
 const TABS = [
   { id: 'home', label: 'Home', ic: 'home' },
@@ -16,7 +16,7 @@ const LEVELS = [
   { at: 0, name: 'Spark', bonus: 0 }, { at: 5, name: 'Flow', bonus: 125 }, { at: 12, name: 'Muse', bonus: 200 },
   { at: 25, name: 'Maestro', bonus: 375 }, { at: 50, name: 'Virtuoso', bonus: 750 }, { at: 100, name: 'Legend', bonus: 1500 },
 ];
-const COINS = { attend: 50, streak: 100, game: 25, welcome: 100 };   // 5 coins = ₹1
+const COINS = { game: 25, welcome: 100 };   // 5 coins = ₹1
 const rupees = (c) => '≈ ₹' + num(Math.round(c / 5));
 const TASK_IC = { instagram: 'instagram', star: 'star', camera: 'camera', friends: 'friends', spark: 'sparkle' };
 
@@ -157,8 +157,9 @@ function loginView() {
       h('img', { class: 'login-logo', src: '/assets/logo.png', alt: 'Udayan Art Gallery · Art & Music Avenue' }),
       h('div', { class: 'hero-coins', 'aria-hidden': 'true' }, [0, 1, 2, 3, 4].map((i) => h('span', { class: `hc hc${i}` }, coin(i === 2 ? 64 : 38 + (i % 2) * 10)))),
       h('h1', { class: 'display' }, 'Every class ', h('em', {}, 'counts.')),
-      h('p', { class: 'lede' }, 'Show up, earn coins — and never miss a class for 6 months or a year to unlock big rewards.')),
+      h('p', { class: 'lede' }, 'Show up every week, build your streak — and never miss a class for 6 months or a year to unlock big rewards.')),
     h('div', { class: 'login-card' }, h('h2', {}, 'Sign in to your wallet'), form),
+    h('div', { class: 'install-wrap' }, installButton()),
     h('div', { class: 'owner-links' }, h('a', { class: 'owner-link', href: '#/owner' }, icon('lock', 14), 'Studio owner'), h('a', { class: 'owner-link', href: '#/admin' }, icon('lock', 14), 'Front desk'))));
 }
 
@@ -256,7 +257,7 @@ function welcome(name) {
     h('div', { class: 'welcome-coin' }, coin(96)),
     h('p', { class: 'eyebrow' }, 'Welcome to Udayan'),
     h('h2', { class: 'display sm' }, `${name.split(' ')[0]}, here’s ` , h('em', {}, `${COINS.welcome} coins`)),
-    h('p', { class: 'lede' }, `Your first coins are on us (${rupees(COINS.welcome)}). Earn more every time you attend a class.`),
+    h('p', { class: 'lede' }, `Your first coins are on us (${rupees(COINS.welcome)}). Earn more by playing games and finishing tasks.`),
     h('button', { class: 'btn primary block lg', onClick: () => { close(); go('home'); } }, 'Open my wallet')), onClose: () => { draw(); setTimeout(welcomeFeedback, 700); } });
   setTimeout(() => confetti($('.welcome-coin'), 36), 250);
   haptic(20);
@@ -335,11 +336,11 @@ function ticket(c) {
   const label = exc ? 'Excused' : rej ? 'Absent' : waiting ? 'Waiting' : c.marked ? 'Confirmed' : s.state === 'live' ? 'Live now' : s.state === 'upcoming' ? 'Opens ' + fmtTime(shiftMin(s.starts, -10)) : 'Ended';
   const btn = exc ? h('div', { class: 'btn-wait' }, icon('check', 18), 'Excused by the front desk — this class will not count against you.')
     : rej ? h('div', { class: 'btn-wait' }, icon('clock', 18), 'The front desk has you down as absent today — please check with them.')
-    : waiting ? h('div', { class: 'btn-wait' }, icon('clock', 18), `Marked ✓ The front desk will confirm you, then +${COINS.attend} coins land in your wallet.`)
+    : waiting ? h('div', { class: 'btn-wait' }, icon('clock', 18), 'Marked ✓ The front desk will confirm you, then your streak updates.')
     : c.marked
-    ? h('div', { class: 'btn-done' }, icon('check', 20), `Confirmed · +${COINS.attend} coins earned`)
+    ? h('div', { class: 'btn-done' }, icon('check', 20), 'Confirmed ✓ Your attendance is counted')
     : s.state === 'live'
-      ? h('button', { class: 'btn mark block lg', onClick: (e) => markAttendance(c, e.currentTarget) }, h('span', { class: 'pulse' }), icon('check', 22), 'Mark attendance', h('span', { class: 'plus' }, '+' + COINS.attend, coin(18)))
+      ? h('button', { class: 'btn mark block lg', onClick: (e) => markAttendance(c, e.currentTarget) }, h('span', { class: 'pulse' }), icon('check', 22), 'Mark attendance')
       : s.state === 'upcoming'
         ? h('div', { class: 'btn-wait' }, icon('clock', 18), `Button unlocks 10 min before class (${fmtTime(shiftMin(s.starts, -10))})`)
         : h('div', { class: 'btn-wait' }, icon('clock', 18), 'Class has ended for today');
@@ -519,11 +520,11 @@ function earnView() {
   const t = S.tasks;
   const rules = h('section', { class: 'card rules' },
     h('h3', {}, 'How coins work'), h('p', { class: 'muted' }, '5 coins = ₹1, so every coin you earn is real value.'),
-    [['check', 'Attend a class', '+' + COINS.attend, 'Tap “Mark attendance” during your class'],
-      ['flame', 'Weekly streak', '+' + COINS.streak, 'Come every week — every 4th week in a row pays out'],
+    [['check', 'Attend a class', '', 'Tap “Mark attendance” during your class. The front desk confirms it.'],
+      ['flame', 'Weekly streak', '', 'Come every week to build your streak'],
       ['trophy', 'Level up', '+125 → +1500', 'Flow at 5 classes, Muse at 12, Maestro at 25 …'],
       ['game', 'Play a game', '+' + COINS.game, 'Find your artist type — each game can be played once, in the Play tab']].map(([ic, a, c, d]) =>
-      h('div', { class: 'rule' }, h('div', { class: 'rule-ic' }, icon(ic, 18)), h('div', { class: 'grow' }, h('b', {}, a), h('small', { class: 'muted' }, d)), h('span', { class: 'rule-c' }, c, coin(16)))));
+      h('div', { class: 'rule' }, h('div', { class: 'rule-ic' }, icon(ic, 18)), h('div', { class: 'grow' }, h('b', {}, a), h('small', { class: 'muted' }, d)), c ? h('span', { class: 'rule-c' }, c, coin(16)) : null)));
   return h('div', { class: 'stack lg' },
     h('div', { class: 'page-head' }, h('h1', { class: 'display sm' }, 'Earn ', h('em', {}, 'coins')), h('p', { class: 'muted' }, 'Little things that add up fast.')),
     rules,
@@ -689,6 +690,7 @@ function meView() {
   return h('div', { class: 'stack lg' },
     h('section', { class: 'card profile' }, h('div', { class: 'avatar' }, initials(me.student.name)),
       h('div', { class: 'grow' }, h('h2', {}, me.student.name), h('p', { class: 'muted' }, prettyPhone(me.student.phone))), h('span', { class: 'lvl-chip dark' }, icon('sparkle', 14), lv.name)),
+    installButton() && h('div', { class: 'install-wrap' }, installButton()),
     h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Levels'), h('span', { class: 'muted' }, `${me.count} classes`)),
       h('div', { class: 'card ladder' }, LEVELS.map((l, i) => h('div', { class: `rung ${me.count >= l.at ? 'got' : ''} ${i === lv.idx ? 'cur' : ''}` }, h('i', {}, me.count >= l.at ? icon('check', 14) : null), h('b', {}, l.name), h('small', { class: 'muted' }, l.at ? `${l.at} classes` : 'Start'), l.bonus ? h('span', { class: 'rung-c' }, '+' + l.bonus, coin(14)) : null)))),
     h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'My classes'), h('button', { class: 'linkbtn', onClick: pickClasses }, 'Edit')),
