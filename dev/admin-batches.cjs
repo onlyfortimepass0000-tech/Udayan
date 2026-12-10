@@ -36,6 +36,12 @@ const api = async (fn, b = {}) => (await fetch(B + '/rest/v1/rpc/' + fn, { metho
 
   // present → coins; excused → streak safe; the buttons update the row
   await p.click('.adm-row:has-text("Dancer Two") .adm-b.yes');
+  await p.waitForSelector('.adm-row:has-text("Dancer Two") .adm-final');           // ticked, not final yet
+  await p.click('.adm-row:has-text("Dancer Two") .adm-b.yes');                      // tapping again undoes it
+  await p.waitForSelector('.adm-row:has-text("Dancer Two") .status:has-text("—")');
+  await p.click('.adm-row:has-text("Dancer Two") .adm-b.yes');
+  p.once('dialog', (d) => d.accept());
+  await p.click('#adm-final-all');                                                  // Confirm final for all ticked
   await p.waitForSelector('.adm-row:has-text("Dancer Two") .status.done');
   await p.click('.adm-row:has-text("Both Pupil") .adm-b.ex');
   await p.waitForSelector('.adm-row:has-text("Both Pupil") .status:has-text("Excused")');

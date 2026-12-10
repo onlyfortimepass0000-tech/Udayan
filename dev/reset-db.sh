@@ -17,3 +17,5 @@ psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/09_membership_loyalty.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/10_retire_coin_rewards.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/11_cleanup_removed_features.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/12_indexes.sql
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/13_attendance_confirm.sql
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/14_contacts_edit.sql

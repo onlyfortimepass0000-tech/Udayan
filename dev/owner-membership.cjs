@@ -30,7 +30,7 @@ const api = async (fn, b = {}) => (await fetch(B + '/rest/v1/rpc/' + fn, { metho
 
   // cancel membership
   await p.waitForSelector('.srow:has-text("Newbie Nina")');
-  await p.click('.srow:has-text("Newbie Nina") .icon-btn.deny');
+  await p.click('.srow:has-text("Newbie Nina") [aria-label^="Cancel membership of"]');
   await p.click('.sheet button:has-text("Cancel membership")');
   await p.waitForFunction(() => !document.querySelector('.sheet'));
   const r3 = await api('udayan_student_login', { p_phone: '9811100001', p_name: 'Newbie Nina' });

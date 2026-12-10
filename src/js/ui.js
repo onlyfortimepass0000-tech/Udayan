@@ -242,3 +242,27 @@ export function copyText(text, msg = 'Copied') {
   else legacy();
   function legacy() { const t = h('textarea', { style: { position: 'fixed', opacity: 0 } }); t.value = text; document.body.append(t); t.select(); try { document.execCommand('copy'); done(); } catch { toast('Copy failed'); } t.remove(); }
 }
+
+// ───────── install to home screen (works on every phone browser) ─────────
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; document.querySelectorAll('.install-btn').forEach((b) => b.classList.remove('hide')); });
+window.addEventListener('appinstalled', () => { deferredInstall = null; document.querySelectorAll('.install-btn').forEach((b) => b.remove()); });
+const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+function installSteps() {
+  const ua = navigator.userAgent || '';
+  const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios && /CriOS|FxiOS|EdgiOS|OPiOS|GSA/.test(ua)) return ['On iPhone, apps can only be installed from Safari.', 'Open this same link in Safari.', 'Tap the Share button (square with an arrow).', 'Scroll down and tap “Add to Home Screen”, then “Add”.'];
+  if (ios) return ['Tap the Share button (square with an arrow) at the bottom of Safari.', 'Scroll down and tap “Add to Home Screen”.', 'Tap “Add”. The Udayan icon now sits on your home screen.'];
+  if (/Firefox/.test(ua)) return ['Tap the ⋮ menu at the top right.', 'Tap “Install” (or “Add to Home screen”).', 'Tap “Add”.'];
+  if (/SamsungBrowser/.test(ua)) return ['Tap the menu (☰) at the bottom right.', 'Tap “Add page to” → “Home screen”.', 'Tap “Add”.'];
+  if (/Android/.test(ua)) return ['Tap the ⋮ menu at the top right of your browser.', 'Tap “Install app” (or “Add to Home screen”).', 'Tap “Install”. The Udayan icon now sits on your home screen.'];
+  return ['Click the install icon at the right of the address bar (or open the browser menu).', 'Choose “Install Udayan” / “Add to Home screen”.'];
+}
+export function installButton() {
+  if (isStandalone()) return null;
+  return h('button', { class: 'btn ghost install-btn', type: 'button', onClick: async () => {
+    if (deferredInstall) { deferredInstall.prompt(); try { await deferredInstall.userChoice; } catch {} deferredInstall = null; return; }
+    const st = installSteps();
+    sheet({ title: 'Install the Udayan app', sub: 'Open it like any other app, no browser bar.', body: h('ol', { class: 'install-steps' }, st.map((t) => h('li', {}, t))) });
+  } }, icon('download', 18), 'Install app');
+}

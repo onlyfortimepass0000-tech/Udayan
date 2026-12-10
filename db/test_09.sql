@@ -52,7 +52,9 @@ begin
   r := public.udayan_a_roster(at_, art1);
   assert jsonb_array_length(r->'students') = 1 and r->'students'->0->>'name' = 'New Person', 'enrolled student shows for the batch';
   r := public.udayan_a_mark(at_, art1, sid, true);
-  assert (r->>'coins')::int = 50, 'present pays 50 coins';
+  assert r->>'state' = 'ticked', 'tick is tentative';
+  r := public.udayan_a_finalize(at_, art1, sid);
+  assert r->>'state' = 'present', 'confirm final locks it';
   r := public.udayan_a_excuse(at_, art1, sid, true);
   assert r->>'error' = 'CONFIRMED', 'cannot excuse a confirmed class';
   perform public.udayan_o_student_block(ot, sid2, true);
