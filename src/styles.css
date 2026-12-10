@@ -457,3 +457,7 @@ body[data-mode=admin] { background: #F3EDE1; }
 .ref-line .grow { font-size: 14px; }
 .share-card { display: grid; gap: 10px; }
 .ref-code { font-family: ui-monospace, Menlo, monospace; font-size: 28px; font-weight: 800; letter-spacing: 3px; text-align: center; padding: 10px; border-radius: 14px; background: rgba(255, 190, 90, .22); border: 1.5px dashed #f47d20; }
+
+.srow { flex-wrap: wrap; } .srow .grow { min-width: 0; flex: 1 1 140px; }
+.srow-act { display: flex; gap: 8px; flex: 1 1 100%; justify-content: flex-end; padding-top: 2px; }
+.srow.appr-row { flex-wrap: nowrap; }
