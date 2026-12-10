@@ -376,8 +376,7 @@ function contactsList() {
   return rows.length ? h('div', { class: 'card list' }, rows.map((p) => h('div', { class: 'srow' }, h('i', { class: 'av', style: { '--h': hue(p.name) } }, initials(p.name)),
     h('div', { class: 'grow' }, h('b', {}, p.name, h('em', { class: 'demo-tag' }, p.demo ? 'sample' : 'show night')), h('small', { class: 'muted' }, p.demo ? '+91 ••••• •••••' : prettyPhone(p.phone)),
       h('small', { class: 'muted' }, `${p.artist ? 'via ' + p.artist : 'walk-in link'}${p.result ? ' · ' + p.result : ''} · ${ago(p.at)}`)),
-    p.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${p.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${p.name}` }, icon('whatsapp', 18)),
-    p.demo ? null : editBtns(() => contactForm(p), () => deleteContact(p), p.name))))
+    p.demo ? null : h('div', { class: 'srow-act' }, h('a', { class: 'icon-btn wa', href: `https://wa.me/91${p.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${p.name}` }, icon('whatsapp', 18)), editBtns(() => contactForm(p), () => deleteContact(p), p.name)))))
     : h('p', { class: 'muted pad' }, 'No show-night contacts yet. People who scan a QR and leave their number appear here until they become students.');
 }
 
@@ -387,9 +386,9 @@ function studentRow(s) {
   return h('div', { class: `srow ${blocked ? 'is-blocked' : ''}` }, h('i', { class: 'av', style: { '--h': hue(s.name) } }, initials(s.name)),
     h('div', { class: 'grow' }, h('b', {}, s.name, s.demo ? h('em', { class: 'demo-tag' }, 'sample') : null), h('small', { class: 'muted' }, `${s.classes || 'No classes picked'}`), h('small', { class: 'muted' }, `Last class ${last} · ${s.total} total`)),
     h('div', { class: 'srow-r' }, blocked ? h('span', { class: 'status ended' }, 'cancelled') : h('span', { class: `status ${s.status === 'active' ? 'done' : s.status === 'slipping' ? 'ended' : 'wait'}` }, s.status), h('span', { class: 'cost' }, coin(14), num(s.balance))),
-    s.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${s.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${s.name}` }, icon('whatsapp', 18)),
+    h('div', { class: 'srow-act' }, s.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${s.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${s.name}` }, icon('whatsapp', 18)),
     s.demo ? null : editBtns(() => studentForm(s), () => deleteStudent(s), s.name),
-    h('button', { class: `icon-btn ${blocked ? 'ok' : 'deny'}`, 'aria-label': blocked ? `Reinstate ${s.name}` : `Cancel membership of ${s.name}`, title: blocked ? 'Reinstate membership' : 'Cancel membership', onClick: () => blockStudent(s, !blocked) }, icon(blocked ? 'check' : 'x', 18)));
+    h('button', { class: `icon-btn ${blocked ? 'ok' : 'deny'}`, 'aria-label': blocked ? `Reinstate ${s.name}` : `Cancel membership of ${s.name}`, title: blocked ? 'Reinstate membership' : 'Cancel membership', onClick: () => blockStudent(s, !blocked) }, icon(blocked ? 'check' : 'x', 18))));
 }
 
 async function blockStudent(s, block) {
@@ -501,8 +500,7 @@ function showCard(s) {
 function leadRow(l) {
   return h('div', { class: 'srow' }, h('i', { class: 'av', style: { '--h': hue(l.name) } }, initials(l.name)),
     h('div', { class: 'grow' }, h('b', {}, l.name, l.student ? h('em', { class: 'demo-tag ok' }, 'student') : null, l.demo ? h('em', { class: 'demo-tag' }, 'sample') : null), h('small', { class: 'muted' }, l.demo ? '+91 ••••• •••••' : prettyPhone(l.phone)), h('small', { class: 'muted' }, `${l.artist ? 'via ' + l.artist : 'walk-in link'}${l.result ? ' · ' + l.result : ''} · ${ago(l.at)}`)),
-    l.demo ? null : h('a', { class: 'icon-btn wa', href: `https://wa.me/91${l.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${l.name}` }, icon('whatsapp', 18)),
-    l.demo ? null : editBtns(() => contactForm(l), () => deleteContact(l), l.name));
+    l.demo ? null : h('div', { class: 'srow-act' }, h('a', { class: 'icon-btn wa', href: `https://wa.me/91${l.phone}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `WhatsApp ${l.name}` }, icon('whatsapp', 18)), editBtns(() => contactForm(l), () => deleteContact(l), l.name)));
 }
 
 const showUrl = (code) => `${location.origin}/#/show${code ? '/' + code : ''}`;

@@ -263,6 +263,6 @@ export function installButton() {
   return h('button', { class: 'btn ghost install-btn', type: 'button', onClick: async () => {
     if (deferredInstall) { deferredInstall.prompt(); try { await deferredInstall.userChoice; } catch {} deferredInstall = null; return; }
     const st = installSteps();
-    sheet({ title: 'Install the Udayan app', sub: 'Open it like any other app, no browser bar.', body: h('ol', { class: 'install-steps' }, st.map((t) => h('li', {}, t))) });
+    sheet({ title: 'Install the Udayan app', sub: 'Open it like any other app, no browser bar.', body: h('div', { class: 'stack' }, h('ol', { class: 'install-steps' }, st.map((t) => h('li', {}, t))), h('p', { class: 'muted' }, 'Already installed? Open “Udayan” from your home screen instead of the browser.')) });
   } }, icon('download', 18), 'Install app');
 }

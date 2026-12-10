@@ -26,7 +26,7 @@ let root, tab = 'home', poll, alive = true;
 export async function renderStudent(el, route) {
   root = el; alive = true;
   tab = TABS.some((t) => t.id === route.parts[0]) ? route.parts[0] : 'home';
-  const onUnauth = () => { student.clear(); S.me = null; if (alive) loginView(); };
+  const onUnauth = () => { student.clear(); S.me = S.ref = S.tasks = null; if (alive) loginView(); };
   window.addEventListener('ud:unauthorized', onUnauth);
   if (!student.token) { const pn = pendStore.get(); if (pn) pendingView(pn); else loginView(); }
   else await boot();
@@ -128,6 +128,7 @@ function loginView() {
   const last = remember.get();
   const name = h('input', { class: 'input', id: 'f-name', name: 'name', autocomplete: 'name', placeholder: 'e.g. Aria Mehta', value: last.name || '', maxlength: 60, 'aria-label': 'Your name' });
   const phone = h('input', { class: 'input', id: 'f-phone', name: 'tel', type: 'tel', inputmode: 'numeric', autocomplete: 'tel-national', placeholder: '98XXXXXXXX', value: last.phone || '', maxlength: 18, 'aria-label': 'Mobile number' });
+  const refIn = h('input', { class: 'input', id: 'f-ref', placeholder: 'Friend’s code (optional)', maxlength: 10, autocapitalize: 'characters', autocomplete: 'off', 'aria-label': 'Friend’s referral code' });
   const err = h('p', { class: 'form-err', role: 'alert' });
   const btn = h('button', { class: 'btn primary block lg', type: 'submit' }, 'Continue', icon('arrow', 20));
   const form = h('form', { class: 'stack', novalidate: true, onSubmit: async (e) => {
@@ -141,13 +142,14 @@ function loginView() {
       if (r.error === 'PENDING') { const pn = { name: r.name || name.value.trim(), phone: phone.value }; pendStore.set(pn); return pendingView(pn); }
       if (r.error === 'NEW_STUDENT') {
         if (name.value.trim().length < 2) { err.textContent = 'Welcome! Add your name so we know who to cheer for.'; name.focus(); name.classList.add('shake'); setTimeout(() => name.classList.remove('shake'), 500); return; }
-        return classStep(name.value.trim(), phone.value);
+        return classStep(name.value.trim(), phone.value, refIn.value.trim());
       }
       err.textContent = r.message;
     } catch (ex) { err.textContent = ex.message; } finally { btn.disabled = false; }
   } },
   h('label', { class: 'field' }, h('span', {}, 'Your name'), name),
   h('label', { class: 'field' }, h('span', {}, 'Mobile number'), h('div', { class: 'phone-wrap' }, h('b', {}, '+91'), phone)),
+  h('label', { class: 'field' }, h('span', {}, 'Invited by a friend? Enter their code'), refIn),
   err, btn,
   h('p', { class: 'fine center' }, 'No password, no OTP. Same login for kids and grown-ups.'));
 
@@ -210,11 +212,11 @@ function blockedView(msg) {
     h('button', { class: 'btn ink block', onClick: loginView }, 'Back'))));
 }
 
-async function classStep(nm, ph) {
+async function classStep(nm, ph, code = '') {
   let info;
   try { info = await rpc('udayan_public_info'); } catch (e) { return toast(e.message); }
   const picker = classPicker(info.classes, []);
-  const rc = h('input', { class: 'input', placeholder: 'Friend’s code (optional)', maxlength: 10, autocapitalize: 'characters', 'aria-label': 'Friend’s referral code' });
+  const rc = h('input', { class: 'input', placeholder: 'Friend’s code (optional)', maxlength: 10, autocapitalize: 'characters', value: code, 'aria-label': 'Friend’s referral code' });
   const btn = h('button', { class: 'btn primary block lg' }, 'Send request to studio');
   btn.onclick = async () => {
     btn.disabled = true;
@@ -516,10 +518,10 @@ function classesView() {
 }
 
 // ═════════════════════════ earn ═════════════════════════
-async function loadTasks() { try { const [tk, rf] = await Promise.all([rpc('udayan_tasks', { p_token: student.token }), rpc('udayan_my_referral', { p_token: student.token }).catch(() => null)]); S.tasks = tk; S.ref = rf; if (tab === 'earn') draw(); } catch (e) { toast(e.message); } }
+async function loadTasks() { try { const [tk, rf] = await Promise.all([rpc('udayan_tasks', { p_token: student.token }), rpc('udayan_my_referral', { p_token: student.token }).catch(() => null)]); S.tasks = tk; S.ref = rf; S.refFor = student.token; if (tab === 'earn') draw(); } catch (e) { toast(e.message); } }
 
 function inviteCard() {
-  const r = S.ref; if (!r || !r.code) return null;
+  const r = S.ref; if (!r || !r.code || S.refFor !== student.token) return null;
   const msg = `Join me at Udayan Art & Music Avenue! Use my code ${r.code} when you sign up: ${location.origin}`;
   const share = async () => { try { if (navigator.share) await navigator.share({ text: msg }); else copyText(msg, 'Invite copied'); } catch (_) { /* cancelled */ } };
   return h('section', { class: 'card pad share-card' }, h('h3', {}, 'Invite a friend'),
@@ -711,7 +713,7 @@ function meView() {
       me.classes.length ? h('div', { class: 'chips' }, me.classes.map((c) => h('span', { class: `chip k-${c.kind}` }, icon(KIND[c.kind].ic, 14), c.name))) : h('p', { class: 'muted' }, 'No classes picked yet.')),
     h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Coin history')),
       !S.history ? h('div', { class: 'skel-wrap' }, [1, 2, 3].map(() => h('div', { class: 'skel' }))) : S.history.rows.length ? h('div', { class: 'card list' }, S.history.rows.map(ledgerRow)) : emptyState({ ic: 'sparkle', title: 'No coins yet', text: 'Attend a class to earn your first coins.' })),
-    h('button', { class: 'btn ghost block', onClick: async () => { if (await confirmSheet({ title: 'Sign out?', sub: 'You can sign back in with your name and number.', confirm: 'Sign out' })) { student.clear(); S.me = S.tasks = S.rewards = S.history = S.info = S.mine = S.loyalty = null; S.shownBalance = null; history.replaceState(null, '', '#/'); loginView(); } } }, icon('logout', 18), 'Sign out'),
+    h('button', { class: 'btn ghost block', onClick: async () => { if (await confirmSheet({ title: 'Sign out?', sub: 'You can sign back in with your name and number.', confirm: 'Sign out' })) { student.clear(); S.me = S.tasks = S.rewards = S.history = S.info = S.mine = S.loyalty = S.ref = null; S.shownBalance = null; history.replaceState(null, '', '#/'); loginView(); } } }, icon('logout', 18), 'Sign out'),
     h('p', { class: 'fine center' }, 'Udayan Art & Music Avenue · Solus, Hiranandani Estate, Thane West'));
 }
 
