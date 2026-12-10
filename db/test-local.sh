@@ -25,3 +25,5 @@ bash dev/reset-db.sh
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test_08.sql 2>&1 | sed -e "s/^psql:db\/test_08.sql:[0-9]*: //"
 bash dev/reset-db.sh
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test_09.sql 2>&1 | sed -e "s/^psql:db\/test_09.sql:[0-9]*: //"
+bash dev/reset-db.sh
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test_15.sql 2>&1 | sed -e "s/^psql:db\/test_15.sql:[0-9]*: //"

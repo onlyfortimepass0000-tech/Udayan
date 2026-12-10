@@ -19,3 +19,4 @@ psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/11_cleanup_removed_features.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/12_indexes.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/13_attendance_confirm.sql
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/14_contacts_edit.sql
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/15_referrals_coins.sql

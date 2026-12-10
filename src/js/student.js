@@ -214,11 +214,12 @@ async function classStep(nm, ph) {
   let info;
   try { info = await rpc('udayan_public_info'); } catch (e) { return toast(e.message); }
   const picker = classPicker(info.classes, []);
+  const rc = h('input', { class: 'input', placeholder: 'Friend’s code (optional)', maxlength: 10, autocapitalize: 'characters', 'aria-label': 'Friend’s referral code' });
   const btn = h('button', { class: 'btn primary block lg' }, 'Send request to studio');
   btn.onclick = async () => {
     btn.disabled = true;
     try {
-      const r = await rpc('udayan_student_login', { p_phone: ph, p_name: nm, p_class_ids: picker.selected(), p_kinds: picker.kinds() });
+      const r = await rpc('udayan_student_login', { p_phone: ph, p_name: nm, p_class_ids: picker.selected(), p_kinds: picker.kinds(), p_ref_code: rc.value.trim() || null });
       if (r.error === 'PENDING') { const pn = { name: nm, phone: ph }; pendStore.set(pn); remember.set(pn); return pendingView(pn); }
       if (!r.ok) { toast(r.message); btn.disabled = false; return; }
       await enterNew(r, { name: nm, phone: ph });
@@ -231,6 +232,7 @@ async function classStep(nm, ph) {
     h('h1', { class: 'display sm' }, `Hi ${nm.split(' ')[0]}! Which classes do you attend?`),
     h('p', { class: 'lede' }, 'We’ll show your attendance button only for these. Interested in something that isn’t scheduled yet? Tap it — we plan new classes from this.'),
     picker.el,
+    h('label', { class: 'field' }, h('span', {}, 'Did a friend invite you?'), rc),
     h('div', { class: 'sticky-cta' }, btn, h('button', { class: 'linkbtn', onClick: () => { picker.clear(); btn.click(); } }, 'Skip for now'))));
 }
 
@@ -514,7 +516,18 @@ function classesView() {
 }
 
 // ═════════════════════════ earn ═════════════════════════
-async function loadTasks() { try { S.tasks = await rpc('udayan_tasks', { p_token: student.token }); if (tab === 'earn') draw(); } catch (e) { toast(e.message); } }
+async function loadTasks() { try { const [tk, rf] = await Promise.all([rpc('udayan_tasks', { p_token: student.token }), rpc('udayan_my_referral', { p_token: student.token }).catch(() => null)]); S.tasks = tk; S.ref = rf; if (tab === 'earn') draw(); } catch (e) { toast(e.message); } }
+
+function inviteCard() {
+  const r = S.ref; if (!r || !r.code) return null;
+  const msg = `Join me at Udayan Art & Music Avenue! Use my code ${r.code} when you sign up: ${location.origin}`;
+  const share = async () => { try { if (navigator.share) await navigator.share({ text: msg }); else copyText(msg, 'Invite copied'); } catch (_) { /* cancelled */ } };
+  return h('section', { class: 'card pad share-card' }, h('h3', {}, 'Invite a friend'),
+    h('p', { class: 'muted' }, `You get ${r.coins} coins when your friend’s first class is confirmed. Up to ${r.max} friends.`),
+    h('div', { class: 'ref-code', onClick: () => copyText(r.code, 'Code copied') }, r.code),
+    h('button', { class: 'btn primary block', onClick: share }, icon('share', 18), 'Share with a friend'),
+    h('small', { class: 'muted' }, `${r.paid} of ${r.max} rewarded${r.waiting ? ` · ${r.waiting} waiting for their first class` : ''}`));
+}
 
 function earnView() {
   const t = S.tasks;
@@ -527,6 +540,7 @@ function earnView() {
       h('div', { class: 'rule' }, h('div', { class: 'rule-ic' }, icon(ic, 18)), h('div', { class: 'grow' }, h('b', {}, a), h('small', { class: 'muted' }, d)), c ? h('span', { class: 'rule-c' }, c, coin(16)) : null)));
   return h('div', { class: 'stack lg' },
     h('div', { class: 'page-head' }, h('h1', { class: 'display sm' }, 'Earn ', h('em', {}, 'coins')), h('p', { class: 'muted' }, 'Little things that add up fast.')),
+    inviteCard(),
     rules,
     h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Tasks')), !t ? h('div', { class: 'skel-wrap' }, [1, 2, 3].map(() => h('div', { class: 'skel tall' }))) :
       t.tasks.length ? h('div', { class: 'stack' }, t.tasks.map(taskCard)) : emptyState({ ic: 'bolt', title: 'No tasks right now', text: 'Check back soon — the studio adds new ways to earn.' })));
